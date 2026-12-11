@@ -1,4 +1,6 @@
-local UI = {}
+local UI = {
+    Version = "6.0.0"
+}
 
 function UI.Start(S, Change, Unload, Save)
     local UIS = game:GetService("UserInputService")
@@ -14,6 +16,7 @@ function UI.Start(S, Change, Unload, Save)
     local alive = true
     local opened = false
     local version = 0
+
     local pointer
     local currentTab
     local openDropdown
@@ -52,6 +55,7 @@ function UI.Start(S, Change, Unload, Save)
         end
 
         object.Parent = parent
+
         return object
     end
 
@@ -98,7 +102,9 @@ function UI.Start(S, Change, Unload, Save)
             BorderSizePixel = 0
         })
 
-        if radius then round(object, radius) end
+        if radius then
+            round(object, radius)
+        end
 
         return object
     end
@@ -141,14 +147,16 @@ function UI.Start(S, Change, Unload, Save)
         end)
 
         connect(b.MouseLeave, function()
-            animate(b, {BackgroundColor3 = base})
+            animate(b, {
+                BackgroundColor3 = base
+            })
         end)
 
         return b
     end
 
     local gui = make("ScreenGui", nil, {
-        Name = "VioletV58",
+        Name = "VioletV60",
         IgnoreGuiInset = true,
         ResetOnSpawn = false,
         DisplayOrder = 100,
@@ -171,10 +179,15 @@ function UI.Start(S, Change, Unload, Save)
         Visible = false
     })
 
-    local shell = frame(main, 0, 0, W, H, C.BG, 10)
+    local shell = frame(
+        main, 0, 0, W, H, C.BG, 10
+    )
+
     shell.ClipsDescendants = true
 
-    local scale = make("UIScale", main, {Scale = 1})
+    local scale = make("UIScale", main, {
+        Scale = 1
+    })
 
     local function viewport()
         local camera = workspace.CurrentCamera
@@ -195,7 +208,11 @@ function UI.Start(S, Change, Unload, Save)
             )
         )
 
-        return math.clamp(value, math.min(0.65, maximum), maximum)
+        return math.clamp(
+            value,
+            math.min(0.65, maximum),
+            maximum
+        )
     end
 
     local position = Vector2.zero
@@ -206,11 +223,20 @@ function UI.Start(S, Change, Unload, Save)
         local size = Vector2.new(W, H) * actualScale
 
         position = Vector2.new(
-            math.clamp(p.X, 0, math.max(0, view.X - size.X)),
-            math.clamp(p.Y, 0, math.max(0, view.Y - size.Y))
+            math.clamp(
+                p.X, 0,
+                math.max(0, view.X - size.X)
+            ),
+            math.clamp(
+                p.Y, 0,
+                math.max(0, view.Y - size.Y)
+            )
         )
 
-        main.Position = UDim2.fromOffset(position.X, position.Y)
+        main.Position = UDim2.fromOffset(
+            position.X,
+            position.Y
+        )
     end
 
     local function applyScale(value, save)
@@ -237,6 +263,7 @@ function UI.Start(S, Change, Unload, Save)
     local function bindCamera()
         if cameraConnection then
             cameraConnection:Disconnect()
+            cameraConnection = nil
         end
 
         local camera = workspace.CurrentCamera
@@ -259,12 +286,20 @@ function UI.Start(S, Change, Unload, Save)
 
     bindCamera()
 
-    local side = frame(shell, 8, 8, 126, H - 16, C.Side, 8)
-    local logo = text(side, "violet", 14, 10, 98, 32, 20)
+    local side = frame(
+        shell, 8, 8, 126, H - 16, C.Side, 8
+    )
+
+    local logo = text(
+        side, "violet", 14, 10, 98, 32, 20
+    )
 
     logo.Font = Enum.Font.GothamBold
 
-    local header = text(shell, "Combat", 150, 8, 490, 36, 16)
+    local header = text(
+        shell, "Combat", 150, 8, 490, 36, 16
+    )
+
     header.Font = Enum.Font.GothamBold
 
     local dragArea = make("TextButton", shell, {
@@ -275,7 +310,9 @@ function UI.Start(S, Change, Unload, Save)
         ZIndex = 5
     })
 
-    local close = button(shell, "", W - 42, 13, 28, 28)
+    local close = button(
+        shell, "", W - 42, 13, 28, 28
+    )
 
     for _, rotation in ipairs({45, -45}) do
         local line = make("Frame", close, {
@@ -299,12 +336,16 @@ function UI.Start(S, Change, Unload, Save)
     end
 
     local function closePicker()
-        if picker then picker.Visible = false end
+        if picker then
+            picker.Visible = false
+        end
+
         pointer = nil
     end
 
     local function setVisible(value)
         version += 1
+
         local token = version
 
         opened = value
@@ -322,16 +363,29 @@ function UI.Start(S, Change, Unload, Save)
                 scale.Scale = actualScale * 0.97
             end
 
-            animate(main, {GroupTransparency = 0}, 0.22)
-            animate(scale, {Scale = actualScale}, 0.22)
+            animate(main, {
+                GroupTransparency = 0
+            }, 0.22)
+
+            animate(scale, {
+                Scale = actualScale
+            }, 0.22)
         else
             Save()
 
-            animate(main, {GroupTransparency = 1}, 0.18)
-            animate(scale, {Scale = actualScale * 0.97}, 0.18)
+            animate(main, {
+                GroupTransparency = 1
+            }, 0.18)
+
+            animate(scale, {
+                Scale = actualScale * 0.97
+            }, 0.18)
 
             task.delay(0.18, function()
-                if alive and version == token and not opened then
+                if alive
+                    and version == token
+                    and not opened then
+
                     main.Visible = false
                     gui.Enabled = false
                     S.MenuOpen = false
@@ -345,7 +399,10 @@ function UI.Start(S, Change, Unload, Save)
     end)
 
     local function point(input)
-        return Vector2.new(input.Position.X, input.Position.Y)
+        return Vector2.new(
+            input.Position.X,
+            input.Position.Y
+        )
     end
 
     local function beginPointer(object, callback, immediate)
@@ -372,7 +429,9 @@ function UI.Start(S, Change, Unload, Save)
                 Update = update
             }
 
-            if immediate then update(start) end
+            if immediate then
+                update(start)
+            end
         end)
     end
 
@@ -413,13 +472,17 @@ function UI.Start(S, Change, Unload, Save)
 
     connect(resize.MouseEnter, function()
         for _, line in ipairs(grip) do
-            animate(line, {BackgroundColor3 = C.Accent})
+            animate(line, {
+                BackgroundColor3 = C.Accent
+            })
         end
     end)
 
     connect(resize.MouseLeave, function()
         for _, line in ipairs(grip) do
-            animate(line, {BackgroundColor3 = C.Muted})
+            animate(line, {
+                BackgroundColor3 = C.Muted
+            })
         end
     end)
 
@@ -432,7 +495,8 @@ function UI.Start(S, Change, Unload, Save)
             local delta = current - start
 
             local adjustment =
-                delta:Dot(dimensions) / dimensions:Dot(dimensions)
+                delta:Dot(dimensions)
+                / dimensions:Dot(dimensions)
 
             local view = viewport()
 
@@ -456,6 +520,14 @@ function UI.Start(S, Change, Unload, Save)
         end
     end, false)
 
+    local function refreshToggles()
+        for _, group in pairs(toggleRefresh) do
+            for _, refresh in ipairs(group) do
+                refresh(false)
+            end
+        end
+    end
+
     local function selectTab(name)
         if currentTab == name then return end
 
@@ -472,34 +544,37 @@ function UI.Start(S, Change, Unload, Save)
             local tab = tabs[key]
 
             animate(tab.Button, {
-                BackgroundColor3 = selected and C.Selected or C.Side
+                BackgroundColor3 =
+                    selected and C.Selected or C.Side
             })
 
             animate(tab.Marker, {
-                BackgroundTransparency = selected and 0 or 1
+                BackgroundTransparency =
+                    selected and 0 or 1
             })
 
             animate(tab.Label, {
-                TextColor3 = selected and C.Text or C.Muted
+                TextColor3 =
+                    selected and C.Text or C.Muted
             })
         end
 
-        for _, group in pairs(toggleRefresh) do
-            for _, refresh in ipairs(group) do
-                refresh(false)
-            end
-        end
+        refreshToggles()
     end
 
     local function page(name, index)
-        local p = frame(shell, 150, 51, PW, PH, C.BG)
+        local p = frame(
+            shell, 150, 51, PW, PH, C.BG
+        )
 
         p.BackgroundTransparency = 1
         p.ClipsDescendants = true
         p.Visible = false
 
         local b = make("TextButton", side, {
-            Position = UDim2.fromOffset(8, 53 + (index - 1) * 42),
+            Position = UDim2.fromOffset(
+                8, 53 + (index - 1) * 42
+            ),
             Size = UDim2.fromOffset(110, 35),
             BackgroundColor3 = C.Side,
             BorderSizePixel = 0,
@@ -509,10 +584,15 @@ function UI.Start(S, Change, Unload, Save)
 
         round(b, 6)
 
-        local marker = frame(b, 4, 8, 3, 19, C.Accent, 2)
+        local marker = frame(
+            b, 4, 8, 3, 19, C.Accent, 2
+        )
+
         marker.BackgroundTransparency = 1
 
-        local label = text(b, name, 16, 0, 86, 35, 12, C.Muted)
+        local label = text(
+            b, name, 16, 0, 86, 35, 12, C.Muted
+        )
 
         pages[name] = p
 
@@ -528,13 +608,17 @@ function UI.Start(S, Change, Unload, Save)
 
         connect(b.MouseEnter, function()
             if currentTab ~= name then
-                animate(b, {BackgroundColor3 = C.Hover})
+                animate(b, {
+                    BackgroundColor3 = C.Hover
+                })
             end
         end)
 
         connect(b.MouseLeave, function()
             if currentTab ~= name then
-                animate(b, {BackgroundColor3 = C.Side})
+                animate(b, {
+                    BackgroundColor3 = C.Side
+                })
             end
         end)
 
@@ -546,38 +630,64 @@ function UI.Start(S, Change, Unload, Save)
     local misc = page("Misc", 3)
 
     local function panel(parent, label, x, y, w, h)
-        local p = frame(parent, x, y, w, h, C.Panel, 8)
+        local p = frame(
+            parent, x, y, w, h, C.Panel, 8
+        )
 
         p.ClipsDescendants = true
 
         stroke(p)
-        text(p, label, 14, 9, w - 28, 22, 12, C.Muted)
+
+        text(
+            p, label, 14, 9,
+            w - 28, 22, 12, C.Muted
+        )
 
         return p
     end
 
     local function toggle(parent, label, key, x, y, w)
-        local b = button(parent, "", x, y, w, 32, C.Panel)
+        local b = button(
+            parent, "", x, y, w, 32, C.Panel
+        )
 
         text(b, label, 8, 0, w - 62, 32)
 
-        local track = frame(b, w - 42, 7, 32, 17, C.Off, 9)
-        local knob = frame(track, 3, 3, 11, 11, C.White, 6)
+        local track = frame(
+            b, w - 42, 7, 32, 17, C.Off, 9
+        )
+
+        local knob = frame(
+            track, 3, 3, 11, 11, C.White, 6
+        )
 
         local function refresh(animated)
-            local color = S[key] and C.Accent or C.Off
+            local enabled = S[key] == true
+
+            local color =
+                enabled and C.Accent or C.Off
 
             local p = UDim2.fromOffset(
-                S[key] and 18 or 3,
+                enabled and 18 or 3,
                 3
             )
 
             if animated then
-                animate(track, {BackgroundColor3 = color})
-                animate(knob, {Position = p})
+                animate(track, {
+                    BackgroundColor3 = color
+                })
+
+                animate(knob, {
+                    Position = p
+                })
             else
-                if tweens[track] then tweens[track]:Cancel() end
-                if tweens[knob] then tweens[knob]:Cancel() end
+                if tweens[track] then
+                    tweens[track]:Cancel()
+                end
+
+                if tweens[knob] then
+                    tweens[knob]:Cancel()
+                end
 
                 track.BackgroundColor3 = color
                 knob.Position = p
@@ -589,7 +699,9 @@ function UI.Start(S, Change, Unload, Save)
         table.insert(toggleRefresh[key], refresh)
 
         connect(b.Activated, function()
-            if opened and Change(key, not S[key]) then
+            if not opened then return end
+
+            if Change(key, not S[key]) then
                 for _, update in ipairs(toggleRefresh[key]) do
                     update(true)
                 end
@@ -599,16 +711,28 @@ function UI.Start(S, Change, Unload, Save)
         refresh(false)
     end
 
-    local function slider(parent, label, key, minimum, maximum, step, x, y, w)
+    local function slider(
+        parent, label, key,
+        minimum, maximum, step,
+        x, y, w
+    )
         text(parent, label, x, y, w - 62, 20)
 
         local valueText = text(
-            parent, "", x + w - 58, y, 58, 20, 11, C.Muted
+            parent, "",
+            x + w - 58, y,
+            58, 20, 11, C.Muted
         )
 
-        valueText.TextXAlignment = Enum.TextXAlignment.Right
+        valueText.TextXAlignment =
+            Enum.TextXAlignment.Right
 
-        local track = frame(parent, x + 4, y + 29, w - 8, 4, C.Off, 2)
+        local track = frame(
+            parent,
+            x + 4, y + 29,
+            w - 8, 4,
+            C.Off, 2
+        )
 
         local fill = make("Frame", track, {
             Size = UDim2.fromScale(0, 1),
@@ -641,7 +765,9 @@ function UI.Start(S, Change, Unload, Save)
             local value = S[key]
 
             local ratio = math.clamp(
-                (value - minimum) / (maximum - minimum), 0, 1
+                (value - minimum)
+                    / (maximum - minimum),
+                0, 1
             )
 
             fill.Size = UDim2.fromScale(ratio, 1)
@@ -656,7 +782,8 @@ function UI.Start(S, Change, Unload, Save)
                 if width <= 0 then return end
 
                 local ratio = math.clamp(
-                    (current.X - track.AbsolutePosition.X) / width,
+                    (current.X - track.AbsolutePosition.X)
+                        / width,
                     0, 1
                 )
 
@@ -664,24 +791,34 @@ function UI.Start(S, Change, Unload, Save)
                     ratio * (maximum - minimum) / step
                 ) * step
 
-                Change(key, math.clamp(value, minimum, maximum))
+                Change(
+                    key,
+                    math.clamp(value, minimum, maximum)
+                )
+
                 refresh()
             end
         end, true)
 
         connect(hitbox.MouseEnter, function()
-            animate(knob, {Size = UDim2.fromOffset(10, 10)})
+            animate(knob, {
+                Size = UDim2.fromOffset(10, 10)
+            })
         end)
 
         connect(hitbox.MouseLeave, function()
-            animate(knob, {Size = UDim2.fromOffset(8, 8)})
+            animate(knob, {
+                Size = UDim2.fromOffset(8, 8)
+            })
         end)
 
         refresh()
     end
 
     local function chevron(parent, x, y)
-        local holder = frame(parent, x, y, 18, 18, C.Row)
+        local holder = frame(
+            parent, x, y, 18, 18, C.Row
+        )
 
         holder.BackgroundTransparency = 1
 
@@ -690,7 +827,9 @@ function UI.Start(S, Change, Unload, Save)
         for i, rotation in ipairs({45, -45}) do
             lines[i] = make("Frame", holder, {
                 AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(6 + (i - 1) * 5, 9),
+                Position = UDim2.fromOffset(
+                    6 + (i - 1) * 5, 9
+                ),
                 Size = UDim2.fromOffset(8, 1.5),
                 BackgroundColor3 = C.Muted,
                 BorderSizePixel = 0,
@@ -707,20 +846,29 @@ function UI.Start(S, Change, Unload, Save)
 
             for _, line in ipairs(lines) do
                 animate(line, {
-                    BackgroundColor3 = expanded and C.Accent or C.Muted
+                    BackgroundColor3 =
+                        expanded and C.Accent or C.Muted
                 })
             end
         end
     end
 
-    local function dropdown(parent, label, key, options, x, y, w)
+    local function dropdown(
+        parent, label, key, options, x, y, w
+    )
         text(parent, label, x, y, w, 20, 11, C.Muted)
 
-        local b = button(parent, "", x, y + 23, w, 33)
-        local selected = text(b, S[key], 10, 0, w - 42, 33)
+        local b = button(
+            parent, "", x, y + 23, w, 33
+        )
+
+        local selected = text(
+            b, S[key], 10, 0, w - 42, 33
+        )
 
         local rotate = chevron(b, w - 30, 8)
         local border = stroke(b)
+
         local listHeight = #options * 28 + 8
         local listY = y + 61
 
@@ -728,7 +876,9 @@ function UI.Start(S, Change, Unload, Save)
             listY = y + 23 - listHeight - 5
         end
 
-        local list = frame(parent, x, listY, w, 0, C.Row, 6)
+        local list = frame(
+            parent, x, listY, w, 0, C.Row, 6
+        )
 
         list.Visible = false
         list.ClipsDescendants = true
@@ -746,27 +896,37 @@ function UI.Start(S, Change, Unload, Save)
             for option, item in pairs(items) do
                 local active = option == S[key]
 
-                item.Label.TextColor3 = active and C.Accent or C.Text
-                item.Button.BackgroundColor3 = active and C.Selected or C.Row
+                item.Label.TextColor3 =
+                    active and C.Accent or C.Text
+
+                item.Button.BackgroundColor3 =
+                    active and C.Selected or C.Row
+
                 item.Dot.Visible = active
             end
         end
 
         local function collapse()
             token += 1
-            local current = token
 
+            local current = token
             expanded = false
 
             rotate(false)
-            animate(border, {Color = C.Border})
+
+            animate(border, {
+                Color = C.Border
+            })
 
             animate(list, {
                 Size = UDim2.fromOffset(w, 0)
             }, 0.14)
 
             task.delay(0.14, function()
-                if alive and token == current and not expanded then
+                if alive
+                    and token == current
+                    and not expanded then
+
                     list.Visible = false
                 end
             end)
@@ -785,12 +945,15 @@ function UI.Start(S, Change, Unload, Save)
             token += 1
             expanded = true
             list.Visible = true
+
             openDropdown = collapse
 
             refresh()
             rotate(true)
 
-            animate(border, {Color = C.Accent})
+            animate(border, {
+                Color = C.Accent
+            })
 
             animate(list, {
                 Size = UDim2.fromOffset(w, listHeight)
@@ -799,7 +962,9 @@ function UI.Start(S, Change, Unload, Save)
 
         for i, option in ipairs(options) do
             local item = make("TextButton", list, {
-                Position = UDim2.fromOffset(4, 4 + (i - 1) * 28),
+                Position = UDim2.fromOffset(
+                    4, 4 + (i - 1) * 28
+                ),
                 Size = UDim2.fromOffset(w - 8, 26),
                 BackgroundColor3 = C.Row,
                 BorderSizePixel = 0,
@@ -810,10 +975,17 @@ function UI.Start(S, Change, Unload, Save)
 
             round(item, 4)
 
-            local itemLabel = text(item, option, 9, 0, w - 42, 26)
+            local itemLabel = text(
+                item, option,
+                9, 0, w - 42, 26
+            )
+
             itemLabel.ZIndex = 22
 
-            local dot = frame(item, w - 27, 10, 5, 5, C.Accent, 3)
+            local dot = frame(
+                item, w - 27, 10, 5, 5, C.Accent, 3
+            )
+
             dot.ZIndex = 22
 
             items[option] = {
@@ -823,18 +995,23 @@ function UI.Start(S, Change, Unload, Save)
             }
 
             connect(item.MouseEnter, function()
-                animate(item, {BackgroundColor3 = C.Hover})
+                animate(item, {
+                    BackgroundColor3 = C.Hover
+                })
             end)
 
             connect(item.MouseLeave, function()
                 animate(item, {
-                    BackgroundColor3 = S[key] == option
+                    BackgroundColor3 =
+                        S[key] == option
                         and C.Selected or C.Row
                 })
             end)
 
             connect(item.Activated, function()
-                if not expanded or not opened then return end
+                if not expanded or not opened then
+                    return
+                end
 
                 Change(key, option)
                 refresh()
@@ -845,36 +1022,68 @@ function UI.Start(S, Change, Unload, Save)
         refresh()
     end
 
-    local aimbot = panel(combat, "Aimbot", 0, 0, PW, PH)
+    local aimbot = panel(
+        combat, "Aimbot", 0, 0, PW, PH
+    )
 
-    toggle(aimbot, "Enabled", "AimEnabled", 8, 34, 250)
-    toggle(aimbot, "Show FOV", "ShowFOV", 8, 68, 250)
-    toggle(aimbot, "Target NPCs", "TargetNPCs", 8, 102, 250)
-    toggle(aimbot, "Team Check", "TeamCheck", 8, 136, 250)
+    toggle(
+        aimbot, "Enabled", "AimEnabled",
+        8, 34, 250
+    )
+
+    toggle(
+        aimbot, "Show FOV", "ShowFOV",
+        8, 68, 250
+    )
+
+    toggle(
+        aimbot, "Target NPCs", "TargetNPCs",
+        8, 102, 250
+    )
 
     dropdown(
-        aimbot, "Target part", "AimPart",
-        {"Head", "UpperTorso", "LowerTorso", "Root"},
-        16, 178, 234
+        aimbot,
+        "Target part",
+        "AimPart",
+        {
+            "Head",
+            "UpperTorso",
+            "LowerTorso",
+            "Root"
+        },
+        16, 145, 234
     )
 
     slider(
-        aimbot, "Sensitivity", "AimSensitivity",
-        1, 100, 1, 284, 40, 234
+        aimbot,
+        "Sensitivity", "AimSensitivity",
+        1, 100, 1,
+        284, 40, 234
     )
 
     slider(
-        aimbot, "Smoothing", "MouseSmoothing",
-        0, 100, 1, 284, 105, 234
+        aimbot,
+        "Smoothing", "MouseSmoothing",
+        0, 100, 1,
+        284, 105, 234
     )
 
     slider(
-        aimbot, "FOV radius", "AimFOV",
-        50, 600, 10, 284, 170, 234
+        aimbot,
+        "FOV radius", "AimFOV",
+        50, 600, 10,
+        284, 170, 234
     )
 
-    local components = panel(visual, "Components", 0, 0, 261, PH)
-    local rendering = panel(visual, "Rendering", 273, 0, 261, PH)
+    local components = panel(
+        visual, "Components",
+        0, 0, 261, PH
+    )
+
+    local rendering = panel(
+        visual, "Rendering",
+        273, 0, 261, PH
+    )
 
     local visualOptions = {
         {"Enabled", "Enabled"},
@@ -882,8 +1091,8 @@ function UI.Start(S, Change, Unload, Save)
         {"3D box", "Box3D"},
         {"Skeleton", "Skeleton"},
         {"NPC ESP", "NPCESP"},
-        {"Distance ESP", "DistanceESP"},
-        {"Team Check", "TeamCheck"}
+        {"Self ESP", "SelfESP"},
+        {"Distance ESP", "DistanceESP"}
     }
 
     for i, option in ipairs(visualOptions) do
@@ -891,24 +1100,39 @@ function UI.Start(S, Change, Unload, Save)
             components,
             option[1],
             option[2],
-            8, 35 + (i - 1) * 39, 245
+            8,
+            35 + (i - 1) * 39,
+            245
         )
     end
 
     slider(
-        rendering, "Distance", "Distance",
-        100, 3000, 50, 14, 39, 233
+        rendering,
+        "Distance", "Distance",
+        100, 3000, 50,
+        14, 39, 233
     )
 
-    local colorButton = button(rendering, "", 12, 104, 237, 37)
+    local colorButton = button(
+        rendering, "",
+        12, 104, 237, 37
+    )
 
     text(colorButton, "ESP color", 10, 0, 175, 37)
 
-    local swatch = frame(colorButton, 195, 9, 30, 19, S.Color, 4)
+    local swatch = frame(
+        colorButton,
+        195, 9, 30, 19,
+        S.Color, 4
+    )
 
     stroke(swatch)
 
-    picker = frame(rendering, 5, 5, 251, PH - 10, C.Panel, 7)
+    picker = frame(
+        rendering,
+        5, 5, 251, PH - 10,
+        C.Panel, 7
+    )
 
     picker.Visible = false
     picker.ZIndex = 20
@@ -917,10 +1141,14 @@ function UI.Start(S, Change, Unload, Save)
 
     text(picker, "ESP color", 12, 8, 160, 27)
 
-    local done = button(picker, "Done", 188, 8, 51, 27)
+    local done = button(
+        picker, "Done",
+        188, 8, 51, 27
+    )
 
     local sv = frame(
-        picker, 12, 47, 200, 200,
+        picker,
+        12, 47, 200, 200,
         Color3.fromHSV(0, 1, 1), 5
     )
 
@@ -960,15 +1188,20 @@ function UI.Start(S, Change, Unload, Save)
     round(cursor, 5)
     stroke(cursor, C.White)
 
-    local hueBar = frame(picker, 222, 47, 16, 200, C.White, 5)
+    local hueBar = frame(
+        picker,
+        222, 47, 16, 200,
+        C.White, 5
+    )
 
     local hueColors = {}
 
     for i = 0, 6 do
-        hueColors[#hueColors + 1] = ColorSequenceKeypoint.new(
-            i / 6,
-            Color3.fromHSV(i / 6, 1, 1)
-        )
+        hueColors[#hueColors + 1] =
+            ColorSequenceKeypoint.new(
+                i / 6,
+                Color3.fromHSV(i / 6, 1, 1)
+            )
     end
 
     make("UIGradient", hueBar, {
@@ -986,7 +1219,11 @@ function UI.Start(S, Change, Unload, Save)
 
     round(hueCursor, 2)
 
-    local preview = frame(picker, 12, 266, 42, 34, S.Color, 5)
+    local preview = frame(
+        picker,
+        12, 266, 42, 34,
+        S.Color, 5
+    )
 
     local hex = make("TextBox", picker, {
         Position = UDim2.fromOffset(64, 266),
@@ -1002,22 +1239,30 @@ function UI.Start(S, Change, Unload, Save)
     round(hex, 5)
     stroke(hex)
 
-    local hue, saturation, brightness = S.Color:ToHSV()
+    local hue, saturation, brightness =
+        S.Color:ToHSV()
 
     local function refreshColor(apply)
-        local color = Color3.fromHSV(hue, saturation, brightness)
+        local color = Color3.fromHSV(
+            hue, saturation, brightness
+        )
 
-        sv.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
+        sv.BackgroundColor3 =
+            Color3.fromHSV(hue, 1, 1)
 
         cursor.Position = UDim2.fromScale(
             saturation, 1 - brightness
         )
 
-        hueCursor.Position = UDim2.fromScale(0.5, hue)
+        hueCursor.Position =
+            UDim2.fromScale(0.5, hue)
 
         preview.BackgroundColor3 = color
         swatch.BackgroundColor3 = color
-        hex.Text = "#" .. string.upper(color:ToHex())
+
+        hex.Text = "#" .. string.upper(
+            color:ToHex()
+        )
 
         if apply then
             Change("Color", color)
@@ -1037,15 +1282,19 @@ function UI.Start(S, Change, Unload, Save)
         return function(current)
             local size = sv.AbsoluteSize
 
-            if size.X <= 0 or size.Y <= 0 then return end
+            if size.X <= 0 or size.Y <= 0 then
+                return
+            end
 
             saturation = math.clamp(
-                (current.X - sv.AbsolutePosition.X) / size.X,
+                (current.X - sv.AbsolutePosition.X)
+                    / size.X,
                 0, 1
             )
 
             brightness = 1 - math.clamp(
-                (current.Y - sv.AbsolutePosition.Y) / size.Y,
+                (current.Y - sv.AbsolutePosition.Y)
+                    / size.Y,
                 0, 1
             )
 
@@ -1060,7 +1309,8 @@ function UI.Start(S, Change, Unload, Save)
             if height <= 0 then return end
 
             hue = math.clamp(
-                (current.Y - hueBar.AbsolutePosition.Y) / height,
+                (current.Y - hueBar.AbsolutePosition.Y)
+                    / height,
                 0, 1
             )
 
@@ -1069,13 +1319,20 @@ function UI.Start(S, Change, Unload, Save)
     end, true)
 
     connect(hex.FocusLost, function()
-        local value = hex.Text:gsub("#", ""):gsub("%s", "")
+        local value = hex.Text
+            :gsub("#", "")
+            :gsub("%s", "")
 
         if #value == 6 and value:match("^%x+$") then
-            local ok, color = pcall(Color3.fromHex, value)
+            local ok, color = pcall(
+                Color3.fromHex,
+                value
+            )
 
             if ok then
-                hue, saturation, brightness = color:ToHSV()
+                hue, saturation, brightness =
+                    color:ToHSV()
+
                 refreshColor(true)
                 return
             end
@@ -1088,7 +1345,8 @@ function UI.Start(S, Change, Unload, Save)
         closeDropdown()
         pointer = nil
 
-        hue, saturation, brightness = S.Color:ToHSV()
+        hue, saturation, brightness =
+            S.Color:ToHSV()
 
         refreshColor(false)
 
@@ -1097,19 +1355,28 @@ function UI.Start(S, Change, Unload, Save)
 
     connect(done.Activated, closePicker)
 
-    local miscPanel = panel(misc, "Weapon", 0, 0, PW, PH)
+    local miscPanel = panel(
+        misc, "Weapon",
+        0, 0, PW, PH
+    )
 
-    toggle(miscPanel, "No recoil", "NoRecoil", 8, 35, 250)
+    toggle(
+        miscPanel,
+        "No recoil", "NoRecoil",
+        8, 35, 250
+    )
 
     connect(UIS.InputChanged, function(input)
         if not pointer then return end
 
         local mouseMove =
-            input.UserInputType == Enum.UserInputType.MouseMovement
+            input.UserInputType
+                == Enum.UserInputType.MouseMovement
 
         if input == pointer.Input
-            or (mouseMove and pointer.Input.UserInputType
-                == Enum.UserInputType.MouseButton1) then
+            or (mouseMove
+                and pointer.Input.UserInputType
+                    == Enum.UserInputType.MouseButton1) then
 
             pointer.Update(point(input))
         end
@@ -1118,7 +1385,8 @@ function UI.Start(S, Change, Unload, Save)
     connect(UIS.InputEnded, function(input)
         if pointer and (
             input == pointer.Input
-            or input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType
+                == Enum.UserInputType.MouseButton1
         ) then
             pointer = nil
         end
@@ -1129,7 +1397,9 @@ function UI.Start(S, Change, Unload, Save)
     end)
 
     connect(UIS.InputBegan, function(input, processed)
-        if processed or UIS:GetFocusedTextBox() then return end
+        if processed or UIS:GetFocusedTextBox() then
+            return
+        end
 
         if input.KeyCode == S.MenuKey then
             setVisible(not opened)
@@ -1144,6 +1414,7 @@ function UI.Start(S, Change, Unload, Save)
 
         alive = false
         version += 1
+
         pointer = nil
 
         main.Visible = false
@@ -1172,7 +1443,9 @@ function UI.Start(S, Change, Unload, Save)
     setVisible(true)
 
     return {
-        Destroy = destroy
+        Version = UI.Version,
+        Destroy = destroy,
+        Refresh = refreshToggles
     }
 end
 
