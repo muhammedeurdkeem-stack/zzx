@@ -1,5 +1,6 @@
 local BASE = "https://raw.githubusercontent.com/muhammedeurdkeem-stack/zzx/main/"
 local HttpService = game:GetService("HttpService")
+local VERSION = "6.0.0"
 
 local S = {
     Enabled = true,
@@ -7,8 +8,8 @@ local S = {
     Box3D = false,
     Skeleton = false,
     NPCESP = false,
+    SelfESP = false,
     DistanceESP = false,
-    TeamCheck = false,
     Distance = 1500,
     Color = Color3.new(1, 1, 1),
 
@@ -29,17 +30,14 @@ local S = {
 
 local ConfigPath = "violet_settings.json"
 
-local canSave = type(readfile) == "function"
-    and type(writefile) == "function"
-
 local boolKeys = {
     "Enabled",
     "Box2D",
     "Box3D",
     "Skeleton",
     "NPCESP",
+    "SelfESP",
     "DistanceESP",
-    "TeamCheck",
     "AimEnabled",
     "TargetNPCs",
     "ShowFOV",
@@ -61,19 +59,24 @@ local targets = {
     "Root"
 }
 
-local renderer
-local combat
-local interface
-local unloaded = false
-local saveTask
+local canSave = type(readfile) == "function"
+    and type(writefile) == "function"
 
 local environment = type(getgenv) == "function"
     and getgenv() or _G
 
-if type(environment.VioletSession) == "table"
-    and type(environment.VioletSession.Destroy) == "function" then
+local renderer
+local combat
+local interface
+local saveTask
+local unloaded = false
 
-    pcall(environment.VioletSession.Destroy)
+local previous = environment.VioletSession
+
+if type(previous) == "table"
+    and type(previous.Destroy) == "function" then
+
+    pcall(previous.Destroy)
 end
 
 local function finite(value)
@@ -89,7 +92,9 @@ local function loadSettings()
         return HttpService:JSONDecode(readfile(ConfigPath))
     end)
 
-    if not ok or type(data) ~= "table" then return end
+    if not ok or type(data) ~= "table" then
+        return
+    end
 
     for _, key in ipairs(boolKeys) do
         if type(data[key]) == "boolean" then
@@ -99,7 +104,9 @@ local function loadSettings()
 
     for key, limits in pairs(numberKeys) do
         if finite(data[key]) then
-            S[key] = math.clamp(data[key], limits[1], limits[2])
+            S[key] = math.clamp(
+                data[key], limits[1], limits[2]
+            )
         end
     end
 
@@ -135,7 +142,7 @@ local function saveSettings()
 
     pcall(function()
         local data = {
-            Version = 7,
+            Version = 9,
             AimPart = S.AimPart,
             Color = {
                 math.round(S.Color.R * 255),
@@ -173,12 +180,15 @@ local function scheduleSave()
 end
 
 local function change(key, value)
-    if unloaded or S[key] == nil then return false end
+    if unloaded or S[key] == nil then
+        return false
+    end
 
     if numberKeys[key] then
         if not finite(value) then return false end
 
         local limits = numberKeys[key]
+
         value = math.clamp(value, limits[1], limits[2])
 
     elseif key == "AimPart" then
@@ -200,9 +210,9 @@ local function change(key, value)
     if key == "NoRecoil" then
         if not combat then return false end
 
-        local ok, success = pcall(combat.SetRecoil, value)
+        local ok, result = pcall(combat.SetRecoil, value)
 
-        if not ok or not success then
+        if not ok or not result then
             return false
         end
     end
@@ -218,18 +228,28 @@ local function loadModule(name)
         return game:HttpGet(BASE .. name .. ".lua")
     end)
 
-    assert(ok, "Failed to download " .. name .. ": " .. tostring(source))
+    assert(ok and type(source) == "string",
+        "[Violet] Download failed: " .. name)
 
     local chunk, err = loadstring(source, "@" .. name .. ".lua")
 
-    assert(chunk, "Failed to compile " .. name .. ": " .. tostring(err))
+    assert(chunk,
+        "[Violet] Compilation failed: "
+        .. name .. " | " .. tostring(err))
 
     local module = chunk()
 
     assert(
         type(module) == "table"
-            and type(module.Start) == "function",
-        "Invalid module: " .. name
+        and type(module.Start) == "function",
+        "[Violet] Invalid module: " .. name
+    )
+
+    assert(
+        module.Version == VERSION,
+        "[Violet] Outdated module: " .. name
+        .. " | Expected " .. VERSION
+        .. " | Received " .. tostring(module.Version)
     )
 
     return module
@@ -273,13 +293,6 @@ local ok, err = pcall(function()
     local UI = loadModule("ui")
 
     renderer = ESP.Start(S)
-
-    assert(
-        type(renderer.GetTargets) == "function"
-            and type(renderer.CanTarget) == "function",
-        "Outdated ESP module"
-    )
-
     combat = Combat.Start(S, renderer)
 
     if S.NoRecoil and not combat.SetRecoil(true) then
@@ -295,11 +308,13 @@ if not ok then
 end
 
 local session = {
-    Version = "5.8.0",
+    Version = VERSION,
     Settings = S,
     ESP = renderer,
     Combat = combat,
     UI = interface,
+    Change = change,
+    Save = saveSettings,
     Destroy = unload
 }
 
