@@ -73,12 +73,6 @@ function ESP.Start(S)
         {1, 5}, {2, 6}, {3, 7}, {4, 8}
     }
 
-    local ignoredParts = {
-        Default = true,
-        DefaultHigh = true,
-        FakeHead = true
-    }
-
     local function connect(signal, callback)
         local connection = signal:Connect(callback)
         connections[#connections + 1] = connection
@@ -220,10 +214,6 @@ function ESP.Start(S)
             or model.Name == "Female"
     end
 
-    local function containsAI(name)
-        return name:lower():find("ai", 1, true) ~= nil
-    end
-
     local function explicitlyNPC(model)
         return model:GetAttribute("NPC") == true
             or model:GetAttribute("IsNPC") == true
@@ -282,7 +272,8 @@ function ESP.Start(S)
             return false
         end
 
-        if ignoredParts[object.Name] then
+        if object.Name == "DefaultHigh"
+            or object.Name == "FakeHead" then
             return false
         end
 
@@ -291,13 +282,11 @@ function ESP.Start(S)
         while parent and parent ~= model do
             if parent:IsA("Accessory")
                 or parent:IsA("Tool") then
-
                 return false
             end
 
             if parent:IsA("Model")
                 and parent:FindFirstChildOfClass("Humanoid") then
-
                 return false
             end
 
@@ -305,6 +294,28 @@ function ESP.Start(S)
         end
 
         return parent == model
+    end
+
+    local function refreshExclusion(model, data)
+        local defaultHigh =
+            customCharacter(model)
+            and data.hasDefaultHigh
+
+        data.aimExcluded =
+            defaultHigh
+            or data.hasHinge
+
+        data.visualExcluded =
+            defaultHigh
+            or (
+                model.Name == "Male"
+                and data.hasHinge
+            )
+
+        if data.visualExcluded
+            or isSelf(model, data) then
+            clearVisuals(data)
+        end
     end
 
     local function refreshRig(model, data)
@@ -321,41 +332,29 @@ function ESP.Start(S)
         data.controller =
             model:FindFirstChildOfClass("AnimationController")
 
-        data.hasDefault = false
-        data.hasDefaultHigh = false
         data.hasHinge = false
+        data.hasDefaultHigh = false
         data.hasAIMesh = false
-        data.hasAIModel = containsAI(model.Name)
 
         local allParts = {}
         local partSet = {}
         local joints = {}
 
         for _, object in ipairs(model:GetDescendants()) do
-            if object:IsA("Model") then
-                if containsAI(object.Name) then
-                    data.hasAIModel = true
-                end
-
-            elseif object:IsA("HingeConstraint") then
+            if object:IsA("HingeConstraint") then
                 data.hasHinge = true
 
             elseif object:IsA("Motor6D") then
                 joints[#joints + 1] = object
             end
 
-            if object:IsA("BasePart") then
-                if object.Name == "Default" then
-                    data.hasDefault = true
-
-                elseif object.Name == "DefaultHigh" then
-                    data.hasDefaultHigh = true
-                end
+            if object:IsA("BasePart")
+                and object.Name == "DefaultHigh" then
+                data.hasDefaultHigh = true
             end
 
             if object:IsA("MeshPart")
-                and object.Name:lower():sub(1, 2) == "ai" then
-
+                and object.Name:sub(1, 2):upper() == "AI" then
                 data.hasAIMesh = true
             end
 
@@ -368,23 +367,19 @@ function ESP.Start(S)
 
                 if not data.parts[name]
                     or object.Parent == model then
-
                     data.parts[name] = object
                 end
 
                 if not data.lowerParts[lower]
                     or object.Parent == model then
-
                     data.lowerParts[lower] = object
                 end
             end
         end
 
         local npcFlag =
-            data.hasDefault
-            or data.hasAIModel
+            explicitlyNPC(model)
             or data.hasAIMesh
-            or explicitlyNPC(model)
 
         data.isNPC =
             data.owner == nil
@@ -399,18 +394,7 @@ function ESP.Start(S)
             or explicitlyNPC(model)
             or (
                 data.controller ~= nil
-                and npcFlag
-            )
-
-        data.aimExcluded =
-            customCharacter(model)
-            and data.hasDefaultHigh
-
-        data.visualExcluded =
-            data.aimExcluded
-            or (
-                model.Name == "Male"
-                and data.hasHinge
+                and data.hasAIMesh
             )
 
         data.root = nil
@@ -427,13 +411,10 @@ function ESP.Start(S)
         if not data.root
             and model.PrimaryPart
             and partSet[model.PrimaryPart] then
-
             data.root = model.PrimaryPart
         end
 
-        if not data.root then
-            data.root = allParts[1]
-        end
+        data.root = data.root or allParts[1]
 
         for _, name in ipairs(bodyNames) do
             local part = data.lowerParts[name:lower()]
@@ -488,14 +469,7 @@ function ESP.Start(S)
             end
         end
 
-        if data.visualExcluded
-            and not (
-                S.SelfESP
-                and isSelf(model, data)
-            ) then
-
-            clearVisuals(data)
-        end
+        refreshExclusion(model, data)
     end
 
     local function register(model)
@@ -504,7 +478,6 @@ function ESP.Start(S)
             or not model:IsA("Model")
             or cache[model]
             or not model:IsDescendantOf(Workspace) then
-
             return
         end
 
@@ -512,7 +485,6 @@ function ESP.Start(S)
             and not model:FindFirstChildOfClass("AnimationController")
             and not explicitlyNPC(model)
             and not customCharacter(model) then
-
             return
         end
 
@@ -537,15 +509,20 @@ function ESP.Start(S)
             local present = {}
 
             for _, object in ipairs(model:GetDescendants()) do
-                if object:IsA("BasePart")
-                    or object:IsA("Model") then
-
+                if object:IsA("BasePart") then
                     present[object] = true
 
                     if not data.nameEvents[object] then
                         data.nameEvents[object] =
                             object:GetPropertyChangedSignal("Name")
-                            :Connect(scheduleRefresh)
+                            :Connect(function()
+                                if object.Name == "DefaultHigh" then
+                                    data.hasDefaultHigh = true
+                                    refreshExclusion(model, data)
+                                end
+
+                                scheduleRefresh()
+                            end)
                     end
                 end
             end
@@ -568,7 +545,6 @@ function ESP.Start(S)
 
                 if not alive
                     or cache[model] ~= data then
-
                     return
                 end
 
@@ -588,7 +564,20 @@ function ESP.Start(S)
         watchNames()
 
         data.events[#data.events + 1] =
-            model.DescendantAdded:Connect(scheduleRefresh)
+            model.DescendantAdded:Connect(function(object)
+                if object:IsA("HingeConstraint") then
+                    data.hasHinge = true
+                    refreshExclusion(model, data)
+
+                elseif object:IsA("BasePart")
+                    and object.Name == "DefaultHigh" then
+
+                    data.hasDefaultHigh = true
+                    refreshExclusion(model, data)
+                end
+
+                scheduleRefresh()
+            end)
 
         data.events[#data.events + 1] =
             model.DescendantRemoving:Connect(scheduleRefresh)
@@ -692,13 +681,8 @@ function ESP.Start(S)
 
         local health = model:GetAttribute("Health")
 
-        if type(health) == "number"
-            and health <= 0 then
-
-            return false
-        end
-
-        return true
+        return type(health) ~= "number"
+            or health > 0
     end
 
     local function canTarget(model, data)
@@ -707,7 +691,8 @@ function ESP.Start(S)
         end
 
         if isSelf(model, data)
-            or data.aimExcluded then
+            or data.aimExcluded
+            or data.hasHinge then
 
             return false
         end
@@ -724,11 +709,9 @@ function ESP.Start(S)
             return false
         end
 
-        if isSelf(model, data) then
-            return S.SelfESP == true
-        end
+        if isSelf(model, data)
+            or data.visualExcluded then
 
-        if data.visualExcluded then
             return false
         end
 
@@ -740,8 +723,7 @@ function ESP.Start(S)
     end
 
     local function project(camera, position)
-        local point =
-            camera:WorldToViewportPoint(position)
+        local point = camera:WorldToViewportPoint(position)
 
         if point.Z <= 0.1 then
             return nil
@@ -761,21 +743,18 @@ function ESP.Start(S)
             return
         end
 
-        local main = line.Main
-        local outline = line.Outline
+        line.Main.From = a
+        line.Main.To = b
 
-        main.From = a
-        main.To = b
+        line.Outline.From = a
+        line.Outline.To = b
 
-        outline.From = a
-        outline.To = b
-
-        if main.Color ~= S.Color then
-            main.Color = S.Color
+        if line.Main.Color ~= S.Color then
+            line.Main.Color = S.Color
         end
 
-        main.Visible = true
-        outline.Visible = true
+        line.Main.Visible = true
+        line.Outline.Visible = true
     end
 
     local function updateDistance(data, distance, x, y, viewport)
@@ -789,9 +768,8 @@ function ESP.Start(S)
             return
         end
 
-        if not data.distanceLabel then
-            data.distanceLabel = newDistance()
-        end
+        data.distanceLabel =
+            data.distanceLabel or newDistance()
 
         local label = data.distanceLabel
         local rounded = math.round(distance)
@@ -1011,9 +989,7 @@ function ESP.Start(S)
 
             if result == nil then
                 if part:IsDescendantOf(model) then
-                    result =
-                        project(camera, part.Position)
-                        or false
+                    result = project(camera, part.Position) or false
                 else
                     result = false
                 end
