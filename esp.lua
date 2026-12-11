@@ -4,13 +4,12 @@ function ESP.Start(S)
     local Players = game:GetService("Players")
     local RunService = game:GetService("RunService")
     local Workspace = game:GetService("Workspace")
+    local CollectionService = game:GetService("CollectionService")
 
     local player = Players.LocalPlayer
-
-    assert(Drawing and Drawing.new, "Drawing API unavailable")
-
     local cache = {}
     local connections = {}
+    local playerConnections = {}
     local alive = true
 
     local BLACK = Color3.fromRGB(8, 8, 10)
@@ -25,11 +24,11 @@ function ESP.Start(S)
         "Left Leg", "Right Leg"
     }
 
-    local allowed = {}
-
-    for _, name in ipairs(names) do
-        allowed[name] = true
-    end
+    local rootNames = {
+        "humanoidrootpart", "root", "rootpart",
+        "lowertorso", "uppertorso", "torso",
+        "pelvis", "hips", "body", "head"
+    }
 
     local bones15 = {
         {"Head", "UpperTorso"},
@@ -82,11 +81,9 @@ function ESP.Start(S)
     local function destroyDrawing(object)
         if not object then return end
 
-        local ok = pcall(function()
+        if not pcall(function()
             object:Destroy()
-        end)
-
-        if not ok then
+        end) then
             pcall(function()
                 object:Remove()
             end)
@@ -200,10 +197,45 @@ function ESP.Start(S)
         clearVisuals(data)
     end
 
-    local function isBodyPart(object, model)
-        if not object:IsA("BasePart") then
-            return false
+    local function explicitlyNPC(model)
+        return model:GetAttribute("NPC") == true
+            or model:GetAttribute("IsNPC") == true
+            or model:GetAttribute("AI") == true
+            or CollectionService:HasTag(model, "NPC")
+            or CollectionService:HasTag(model, "AI")
+    end
+
+    local function getOwner(model)
+        local current = model
+
+        while current and current ~= Workspace do
+            if current:IsA("Model") then
+                local owner = Players:GetPlayerFromCharacter(current)
+
+                if owner then
+                    return owner
+                end
+            end
+
+            current = current.Parent
         end
+
+        return nil
+    end
+
+    local function isTeammate(data)
+        local owner = data.owner
+
+        return S.TeamCheck
+            and owner ~= nil
+            and not player.Neutral
+            and not owner.Neutral
+            and player.Team ~= nil
+            and player.Team == owner.Team
+    end
+
+    local function isBodyPart(object, model)
+        if not object:IsA("BasePart") then return false end
 
         local parent = object.Parent
 
@@ -214,6 +246,13 @@ function ESP.Start(S)
                 return false
             end
 
+            if parent:IsA("Model") and (
+                parent:FindFirstChildOfClass("Humanoid")
+                or parent:FindFirstChildOfClass("AnimationController")
+            ) then
+                return false
+            end
+
             parent = parent.Parent
         end
 
@@ -221,97 +260,200 @@ function ESP.Start(S)
     end
 
     local function refreshExclusion(model, data)
-        data.excluded =
-            model.Name == "Male" and data.hasHinge
+        local characterName =
+            model.Name == "Male" or model.Name == "Female"
 
-        if data.excluded then
+        data.aimExcluded =
+            characterName and data.hasDefaultHigh
+
+        data.visualExcluded =
+            data.aimExcluded
+            or data.hasBillboard
+            or (model.Name == "Male" and data.hasHinge)
+
+        if data.visualExcluded then
             clearVisuals(data)
         end
     end
 
     local function refreshRig(model, data)
         table.clear(data.parts)
+        table.clear(data.lowerParts)
         table.clear(data.body)
+        table.clear(data.bones)
 
-        data.isNPC = false
+        data.owner = getOwner(model)
+        data.humanoid = model:FindFirstChildOfClass("Humanoid")
+        data.controller = model:FindFirstChildOfClass("AnimationController")
+
         data.hasHinge = false
+        data.hasBillboard = false
+        data.hasDefaultHigh = false
+        data.hasAIMesh = false
+
+        local allParts = {}
+        local partSet = {}
+        local joints = {}
 
         for _, object in ipairs(model:GetDescendants()) do
-            if object:IsA("HingeConstraint") then
+            if object:IsA("BillboardGui") then
+                data.hasBillboard = true
+
+            elseif object:IsA("HingeConstraint") then
                 data.hasHinge = true
+
+            elseif object:IsA("Motor6D") then
+                joints[#joints + 1] = object
+            end
+
+            if object:IsA("BasePart")
+                and object.Name == "DefaultHigh" then
+
+                data.hasDefaultHigh = true
             end
 
             if object:IsA("MeshPart")
                 and object.Name:sub(1, 2):upper() == "AI" then
 
-                data.isNPC = true
+                data.hasAIMesh = true
             end
 
             if isBodyPart(object, model) then
+                allParts[#allParts + 1] = object
+                partSet[object] = true
+
                 local name = object.Name
+                local lower = name:lower()
 
-                if allowed[name]
-                    or name == "Root"
-                    or name == "HumanoidRootPart" then
+                if not data.parts[name]
+                    or object.Parent == model then
 
-                    if not data.parts[name]
-                        or object.Parent == model then
+                    data.parts[name] = object
+                end
 
-                        data.parts[name] = object
-                    end
+                if not data.lowerParts[lower]
+                    or object.Parent == model then
+
+                    data.lowerParts[lower] = object
                 end
             end
         end
 
+        data.isNPC = data.owner == nil
+
+        data.eligible =
+            data.humanoid ~= nil
+            or explicitlyNPC(model)
+            or (data.controller ~= nil and data.hasAIMesh)
+
+        data.root = nil
+
+        for _, name in ipairs(rootNames) do
+            if data.lowerParts[name] then
+                data.root = data.lowerParts[name]
+                break
+            end
+        end
+
+        if not data.root
+            and model.PrimaryPart
+            and partSet[model.PrimaryPart] then
+
+            data.root = model.PrimaryPart
+        end
+
+        data.root = data.root or allParts[1]
+
         for _, name in ipairs(names) do
-            local part = data.parts[name]
+            local part = data.lowerParts[name:lower()]
 
             if part then
                 data.body[#data.body + 1] = part
             end
         end
 
-        data.bones =
-            data.parts.UpperTorso and bones15 or bones6
+        if #data.body < 3 then
+            table.clear(data.body)
 
-        data.root = data.parts.HumanoidRootPart
-            or data.parts.Root
-            or data.parts.LowerTorso
-            or data.parts.UpperTorso
-            or data.parts.Torso
-            or data.parts.Head
+            for _, part in ipairs(allParts) do
+                if part.Transparency < 1 then
+                    data.body[#data.body + 1] = part
+                end
+            end
+
+            if #data.body == 0 and data.root then
+                data.body[1] = data.root
+            end
+        end
+
+        local standardBones =
+            data.lowerParts.uppertorso and bones15 or bones6
+
+        for _, bone in ipairs(standardBones) do
+            local a = data.lowerParts[bone[1]:lower()]
+            local b = data.lowerParts[bone[2]:lower()]
+
+            if a and b then
+                data.bones[#data.bones + 1] = {a, b}
+            end
+        end
+
+        if #data.bones < 3 then
+            table.clear(data.bones)
+
+            for _, joint in ipairs(joints) do
+                local a = joint.Part0
+                local b = joint.Part1
+
+                if a and b
+                    and a ~= b
+                    and partSet[a]
+                    and partSet[b] then
+
+                    data.bones[#data.bones + 1] = {a, b}
+                end
+            end
+        end
 
         refreshExclusion(model, data)
     end
 
-    local function register(humanoid)
-        local model = humanoid.Parent
-
+    local function register(model)
         if not model
             or not model:IsA("Model")
+            or cache[model]
             or model == player.Character
-            or cache[model] then
+            or not model:IsDescendantOf(Workspace) then
+
+            return
+        end
+
+        if not model:FindFirstChildOfClass("Humanoid")
+            and not model:FindFirstChildOfClass("AnimationController")
+            and not explicitlyNPC(model) then
 
             return
         end
 
         local data = {
-            humanoid = humanoid,
             parts = {},
+            lowerParts = {},
             body = {},
+            bones = {},
             events = {},
             corners = table.create(8),
             projected = {},
             hidden = true,
-            isNPC = false,
-            hasHinge = false,
-            excluded = false,
             pending = false
         }
 
-        cache[model] = data
-
         refreshRig(model, data)
+
+        if not data.eligible or data.owner == player then
+            return
+        end
+
+        cache[model] = data
 
         local function scheduleRefresh()
             if data.pending then return end
@@ -327,68 +469,194 @@ function ESP.Start(S)
             end)
         end
 
-        local function refresh(object)
-            if object:IsA("BasePart")
-                or object:IsA("Model")
-                or object:IsA("Folder")
-                or object:IsA("HingeConstraint") then
+        data.events[#data.events + 1] =
+            model.DescendantAdded:Connect(function(object)
+                if object:IsA("BillboardGui") then
+                    data.hasBillboard = true
+                    refreshExclusion(model, data)
+
+                elseif object:IsA("HingeConstraint") then
+                    data.hasHinge = true
+                    refreshExclusion(model, data)
+
+                elseif object:IsA("BasePart")
+                    and object.Name == "DefaultHigh" then
+
+                    data.hasDefaultHigh = true
+                    refreshExclusion(model, data)
+                end
 
                 scheduleRefresh()
-            end
-        end
+            end)
 
-        data.events[1] =
-            model.DescendantAdded:Connect(refresh)
+        data.events[#data.events + 1] =
+            model.DescendantRemoving:Connect(scheduleRefresh)
 
-        data.events[2] =
-            model.DescendantRemoving:Connect(refresh)
-
-        data.events[3] =
+        data.events[#data.events + 1] =
             model:GetPropertyChangedSignal("Name"):Connect(function()
                 refreshExclusion(model, data)
             end)
+
+        data.events[#data.events + 1] =
+            model:GetPropertyChangedSignal("PrimaryPart"):Connect(
+                scheduleRefresh
+            )
+
+        for _, attribute in ipairs({"NPC", "IsNPC", "AI"}) do
+            data.events[#data.events + 1] =
+                model:GetAttributeChangedSignal(attribute):Connect(
+                    scheduleRefresh
+                )
+        end
     end
 
-    connect(Workspace.DescendantAdded, function(object)
-        if object:IsA("Humanoid") then
-            register(object)
+    local function discover(object)
+        if object:IsA("Humanoid")
+            or object:IsA("AnimationController") then
+
+            register(object.Parent)
+
+        elseif object:IsA("Model") then
+            if explicitlyNPC(object) then
+                register(object)
+            end
+
+        elseif object:IsA("MeshPart")
+            and object.Name:sub(1, 2):upper() == "AI" then
+
+            local parent = object.Parent
+
+            while parent and parent ~= Workspace do
+                if parent:IsA("Model") and (
+                    parent:FindFirstChildOfClass("Humanoid")
+                    or parent:FindFirstChildOfClass("AnimationController")
+                    or explicitlyNPC(parent)
+                ) then
+                    register(parent)
+                    break
+                end
+
+                parent = parent.Parent
+            end
         end
-    end)
+    end
+
+    connect(Workspace.DescendantAdded, discover)
 
     connect(Workspace.DescendantRemoving, function(object)
         if cache[object] then
             remove(object)
+        end
+    end)
 
-        elseif object:IsA("Humanoid") then
-            local model = object.Parent
-            local data = cache[model]
-
-            if data and data.humanoid == object then
-                remove(model)
+    for _, tag in ipairs({"NPC", "AI"}) do
+        connect(
+            CollectionService:GetInstanceAddedSignal(tag),
+            function(object)
+                if object:IsA("Model") then
+                    register(object)
+                end
             end
+        )
+
+        connect(
+            CollectionService:GetInstanceRemovedSignal(tag),
+            function(object)
+                local data = cache[object]
+
+                if data then
+                    refreshRig(object, data)
+                end
+            end
+        )
+    end
+
+    local function watchPlayer(other)
+        if playerConnections[other] then return end
+
+        playerConnections[other] =
+            other.CharacterAdded:Connect(function(character)
+                if other ~= player then
+                    register(character)
+                end
+
+                for model, data in pairs(cache) do
+                    if model == character
+                        or model:IsDescendantOf(character) then
+
+                        if other == player then
+                            remove(model)
+                        else
+                            refreshRig(model, data)
+                        end
+                    end
+                end
+            end)
+    end
+
+    for _, other in ipairs(Players:GetPlayers()) do
+        watchPlayer(other)
+    end
+
+    connect(Players.PlayerAdded, watchPlayer)
+
+    connect(Players.PlayerRemoving, function(other)
+        local connection = playerConnections[other]
+
+        if connection then
+            connection:Disconnect()
+            playerConnections[other] = nil
         end
     end)
 
     for _, object in ipairs(Workspace:GetDescendants()) do
-        if object:IsA("Humanoid") then
-            register(object)
-        end
+        discover(object)
     end
 
     local function valid(model, data)
-        return model ~= player.Character
-            and data.humanoid.Parent == model
-            and data.humanoid.Health > 0
-            and data.root ~= nil
-            and data.root.Parent ~= nil
+        if not model:IsDescendantOf(Workspace)
+            or model == player.Character
+            or data.owner == player
+            or not data.eligible
+            or not data.root
+            or not data.root:IsDescendantOf(model)
+            or model:GetAttribute("Dead") == true then
+
+            return false
+        end
+
+        if data.humanoid then
+            return data.humanoid.Parent == model
+                and data.humanoid.Health > 0
+        end
+
+        local health = model:GetAttribute("Health")
+
+        if type(health) == "number" and health <= 0 then
+            return false
+        end
+
+        return data.isNPC
+    end
+
+    local function canTarget(model, data)
+        return valid(model, data)
+            and not data.aimExcluded
+            and not isTeammate(data)
+            and (not data.isNPC or S.TargetNPCs)
+    end
+
+    local function canRender(model, data)
+        return valid(model, data)
+            and not data.visualExcluded
+            and not isTeammate(data)
+            and (not data.isNPC or S.NPCESP)
     end
 
     local function project(camera, position)
         local p = camera:WorldToViewportPoint(position)
 
-        if p.Z <= 0.1 then
-            return nil
-        end
+        if p.Z <= 0.1 then return nil end
 
         return Vector2.new(p.X, p.Y)
     end
@@ -432,8 +700,7 @@ function ESP.Start(S)
             return
         end
 
-        data.distanceLabel =
-            data.distanceLabel or newDistance()
+        data.distanceLabel = data.distanceLabel or newDistance()
 
         local label = data.distanceLabel
         local rounded = math.round(distance)
@@ -453,8 +720,9 @@ function ESP.Start(S)
 
     local function updateBoxes(camera, data, view, distance)
         local needScreen = S.Box2D or S.DistanceESP
+        local need3D = S.Box3D
 
-        if not needScreen and not S.Box3D then
+        if not needScreen and not need3D then
             hide(data.box2D)
             hide(data.box3D)
             hideDistance(data)
@@ -466,11 +734,8 @@ function ESP.Start(S)
         local minX, minY = math.huge, math.huge
         local maxX, maxY = -math.huge, -math.huge
 
-        local lx, ly, lz =
-            math.huge, math.huge, math.huge
-
-        local hx, hy, hz =
-            -math.huge, -math.huge, -math.huge
+        local lx, ly, lz = math.huge, math.huge, math.huge
+        local hx, hy, hz = -math.huge, -math.huge, -math.huge
 
         local found = false
         local nearPlane = false
@@ -482,25 +747,22 @@ function ESP.Start(S)
                 local cf = part.CFrame
                 local half = part.Size * 0.5
 
-                if S.Box3D then
+                if need3D then
                     local x, y, z,
                         r00, r01, r02,
                         r10, r11, r12,
                         r20, r21, r22 =
                         basis:ToObjectSpace(cf):GetComponents()
 
-                    local ex =
-                        math.abs(r00) * half.X
+                    local ex = math.abs(r00) * half.X
                         + math.abs(r01) * half.Y
                         + math.abs(r02) * half.Z
 
-                    local ey =
-                        math.abs(r10) * half.X
+                    local ey = math.abs(r10) * half.X
                         + math.abs(r11) * half.Y
                         + math.abs(r12) * half.Z
 
-                    local ez =
-                        math.abs(r20) * half.X
+                    local ez = math.abs(r20) * half.X
                         + math.abs(r21) * half.Y
                         + math.abs(r22) * half.Z
 
@@ -541,7 +803,8 @@ function ESP.Start(S)
             return
         end
 
-        local validBounds = needScreen
+        local validBounds =
+            needScreen
             and not nearPlane
             and minX < maxX
             and minY < maxY
@@ -553,15 +816,10 @@ function ESP.Start(S)
         if S.Box2D and validBounds then
             data.box2D = data.box2D or newLines(4)
 
-            local left = math.floor(minX)
-            local top = math.floor(minY)
-            local right = math.ceil(maxX)
-            local bottom = math.ceil(maxY)
-
-            local a = Vector2.new(left, top)
-            local b = Vector2.new(right, top)
-            local c = Vector2.new(right, bottom)
-            local d = Vector2.new(left, bottom)
+            local a = Vector2.new(math.floor(minX), math.floor(minY))
+            local b = Vector2.new(math.ceil(maxX), math.floor(minY))
+            local c = Vector2.new(math.ceil(maxX), math.ceil(maxY))
+            local d = Vector2.new(math.floor(minX), math.ceil(maxY))
 
             drawLine(data.box2D[1], a, b, view)
             drawLine(data.box2D[2], b, c, view)
@@ -583,7 +841,7 @@ function ESP.Start(S)
             hideDistance(data)
         end
 
-        if S.Box3D then
+        if need3D then
             local center = Vector3.new(
                 (lx + hx) * 0.5,
                 (ly + hy) * 0.5,
@@ -601,9 +859,7 @@ function ESP.Start(S)
             for i, sign in ipairs(signs) do
                 local p = project(
                     camera,
-                    basis:PointToWorldSpace(
-                        center + sign * half
-                    )
+                    basis:PointToWorldSpace(center + sign * half)
                 )
 
                 data.corners[i] = p
@@ -633,13 +889,12 @@ function ESP.Start(S)
     end
 
     local function updateSkeleton(camera, data, view)
-        if not S.Skeleton then
+        if not S.Skeleton or #data.bones == 0 then
             hide(data.skeleton)
             return
         end
 
-        data.skeleton =
-            data.skeleton or newLines(#data.bones)
+        data.skeleton = data.skeleton or newLines(#data.bones)
 
         if #data.skeleton ~= #data.bones then
             destroyLines(data.skeleton)
@@ -650,25 +905,31 @@ function ESP.Start(S)
 
         table.clear(projected)
 
-        for name, part in pairs(data.parts) do
-            if allowed[name] and part.Parent then
-                projected[name] =
-                    project(camera, part.Position)
+        local function getPoint(part)
+            local result = projected[part]
+
+            if result == nil then
+                result = part.Parent
+                    and project(camera, part.Position)
+                    or false
+
+                projected[part] = result
             end
+
+            return result or nil
         end
 
         for i, bone in ipairs(data.bones) do
             drawLine(
                 data.skeleton[i],
-                projected[bone[1]],
-                projected[bone[2]],
+                getPoint(bone[1]),
+                getPoint(bone[2]),
                 view
             )
         end
     end
 
-    local renderName =
-        "VioletESP_" .. tostring(os.clock())
+    local renderName = "VioletESP_" .. tostring(os.clock())
 
     RunService:BindToRenderStep(
         renderName,
@@ -697,68 +958,36 @@ function ESP.Start(S)
             )
 
             local localPosition =
-                localRoot
-                and localRoot:IsA("BasePart")
+                localRoot and localRoot:IsA("BasePart")
                 and localRoot.Position
                 or cameraPosition
 
             local enabled = S.Enabled and (
-                S.Box2D
-                or S.Box3D
-                or S.Skeleton
-                or S.DistanceESP
+                S.Box2D or S.Box3D
+                or S.Skeleton or S.DistanceESP
             )
 
             for model, data in pairs(cache) do
-                if data.humanoid.Parent ~= model
-                    or not model:IsDescendantOf(Workspace) then
-
+                if not model:IsDescendantOf(Workspace) then
                     remove(model)
 
-                elseif data.excluded then
-                    if data.box2D
-                        or data.box3D
-                        or data.skeleton
-                        or data.distanceLabel then
-
-                        clearVisuals(data)
-                    end
-
-                elseif not enabled
-                    or not valid(model, data)
-                    or (data.isNPC and not S.NPCESP) then
-
+                elseif not enabled or not canRender(model, data) then
                     hideAll(data)
 
                 else
-                    local offset =
-                        data.root.Position - cameraPosition
+                    local offset = data.root.Position - cameraPosition
 
                     if offset:Dot(offset) > maxDistance then
                         hideAll(data)
                     else
                         data.hidden = false
 
-                        local distance = 0
+                        local distance = S.DistanceESP
+                            and (data.root.Position - localPosition).Magnitude
+                            or 0
 
-                        if S.DistanceESP then
-                            distance = (
-                                data.root.Position - localPosition
-                            ).Magnitude
-                        end
-
-                        updateBoxes(
-                            camera,
-                            data,
-                            view,
-                            distance
-                        )
-
-                        updateSkeleton(
-                            camera,
-                            data,
-                            view
-                        )
+                        updateBoxes(camera, data, view, distance)
+                        updateSkeleton(camera, data, view)
                     end
                 end
             end
@@ -776,16 +1005,22 @@ function ESP.Start(S)
             connection:Disconnect()
         end
 
+        for _, connection in pairs(playerConnections) do
+            connection:Disconnect()
+        end
+
         for model in pairs(cache) do
             remove(model)
         end
 
         table.clear(connections)
+        table.clear(playerConnections)
         table.clear(cache)
     end
 
     return {
         Destroy = destroy,
+        CanTarget = canTarget,
 
         GetTargets = function()
             return cache
