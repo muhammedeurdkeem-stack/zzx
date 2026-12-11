@@ -16,26 +16,13 @@ function ESP.Start(S)
     local BLACK = Color3.fromRGB(8, 8, 10)
 
     local bodyNames = {
-        "Head",
-        "UpperTorso",
-        "LowerTorso",
-        "LeftUpperArm",
-        "LeftLowerArm",
-        "LeftHand",
-        "RightUpperArm",
-        "RightLowerArm",
-        "RightHand",
-        "LeftUpperLeg",
-        "LeftLowerLeg",
-        "LeftFoot",
-        "RightUpperLeg",
-        "RightLowerLeg",
-        "RightFoot",
-        "Torso",
-        "Left Arm",
-        "Right Arm",
-        "Left Leg",
-        "Right Leg"
+        "Head", "UpperTorso", "LowerTorso",
+        "LeftUpperArm", "LeftLowerArm", "LeftHand",
+        "RightUpperArm", "RightLowerArm", "RightHand",
+        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+        "RightUpperLeg", "RightLowerLeg", "RightFoot",
+        "Torso", "Left Arm", "Right Arm",
+        "Left Leg", "Right Leg"
     }
 
     local rootNames = {
@@ -88,24 +75,9 @@ function ESP.Start(S)
     }
 
     local edges = {
-        {1, 2},
-        {2, 3},
-        {3, 4},
-        {4, 1},
-        {5, 6},
-        {6, 7},
-        {7, 8},
-        {8, 5},
-        {1, 5},
-        {2, 6},
-        {3, 7},
-        {4, 8}
-    }
-
-    local ignoredParts = {
-        Default = true,
-        DefaultHigh = true,
-        FakeHead = true
+        {1, 2}, {2, 3}, {3, 4}, {4, 1},
+        {5, 6}, {6, 7}, {7, 8}, {8, 5},
+        {1, 5}, {2, 6}, {3, 7}, {4, 8}
     }
 
     local function connect(signal, callback)
@@ -117,15 +89,11 @@ function ESP.Start(S)
     end
 
     local function destroyDrawing(object)
-        if not object then
-            return
-        end
+        if not object then return end
 
-        local success = pcall(function()
+        if not pcall(function()
             object:Destroy()
-        end)
-
-        if not success then
+        end) then
             pcall(function()
                 object:Remove()
             end)
@@ -163,9 +131,7 @@ function ESP.Start(S)
     end
 
     local function hideLines(lines)
-        if not lines then
-            return
-        end
+        if not lines then return end
 
         for _, line in ipairs(lines) do
             hideLine(line)
@@ -173,9 +139,7 @@ function ESP.Start(S)
     end
 
     local function destroyLines(lines)
-        if not lines then
-            return
-        end
+        if not lines then return end
 
         for _, line in ipairs(lines) do
             destroyDrawing(line.Main)
@@ -205,9 +169,7 @@ function ESP.Start(S)
     end
 
     local function hideAll(data)
-        if data.hidden then
-            return
-        end
+        if data.hidden then return end
 
         hideLines(data.box2D)
         hideLines(data.box3D)
@@ -234,9 +196,7 @@ function ESP.Start(S)
     local function remove(model)
         local data = cache[model]
 
-        if not data then
-            return
-        end
+        if not data then return end
 
         cache[model] = nil
 
@@ -263,15 +223,6 @@ function ESP.Start(S)
             or model.Name == "Female"
     end
 
-    local function containsAI(name)
-        return string.find(
-            string.lower(name),
-            "ai",
-            1,
-            true
-        ) ~= nil
-    end
-
     local function explicitlyNPC(model)
         return model:GetAttribute("NPC") == true
             or model:GetAttribute("IsNPC") == true
@@ -285,19 +236,22 @@ function ESP.Start(S)
 
         while current and current ~= Workspace do
             if current:IsA("Model") then
-                local owner =
-                    Players:GetPlayerFromCharacter(current)
+                local owner = Players:GetPlayerFromCharacter(
+                    current
+                )
 
                 if owner then
                     return owner
                 end
 
-                local userId =
-                    current:GetAttribute("OwnerUserId")
+                local userId = current:GetAttribute(
+                    "OwnerUserId"
+                )
 
                 if type(userId) == "number" then
-                    local resolved =
-                        Players:GetPlayerByUserId(userId)
+                    local resolved = Players:GetPlayerByUserId(
+                        userId
+                    )
 
                     if resolved then
                         return resolved
@@ -330,7 +284,9 @@ function ESP.Start(S)
             return false
         end
 
-        if ignoredParts[object.Name] then
+        if object.Name == "DefaultHigh"
+            or object.Name == "FakeHead" then
+
             return false
         end
 
@@ -369,10 +325,8 @@ function ESP.Start(S)
         data.controller =
             model:FindFirstChildOfClass("AnimationController")
 
-        data.hasDefault = false
-        data.hasDefaultHigh = false
         data.hasHinge = false
-        data.hasAIModel = containsAI(model.Name)
+        data.hasDefaultHigh = false
         data.hasAIMesh = false
 
         local allParts = {}
@@ -380,29 +334,21 @@ function ESP.Start(S)
         local joints = {}
 
         for _, object in ipairs(model:GetDescendants()) do
-            if object:IsA("Model") then
-                if containsAI(object.Name) then
-                    data.hasAIModel = true
-                end
-
-            elseif object:IsA("HingeConstraint") then
+            if object:IsA("HingeConstraint") then
                 data.hasHinge = true
 
             elseif object:IsA("Motor6D") then
                 joints[#joints + 1] = object
             end
 
-            if object:IsA("BasePart") then
-                if object.Name == "Default" then
-                    data.hasDefault = true
+            if object:IsA("BasePart")
+                and object.Name == "DefaultHigh" then
 
-                elseif object.Name == "DefaultHigh" then
-                    data.hasDefaultHigh = true
-                end
+                data.hasDefaultHigh = true
             end
 
             if object:IsA("MeshPart")
-                and object.Name:lower():sub(1, 2) == "ai" then
+                and object.Name:sub(1, 2):upper() == "AI" then
 
                 data.hasAIMesh = true
             end
@@ -429,10 +375,8 @@ function ESP.Start(S)
         end
 
         local npcFlag =
-            data.hasDefault
-            or data.hasAIModel
+            explicitlyNPC(model)
             or data.hasAIMesh
-            or explicitlyNPC(model)
 
         data.isNPC = data.owner == nil
             and (
@@ -446,7 +390,7 @@ function ESP.Start(S)
             or explicitlyNPC(model)
             or (
                 data.controller ~= nil
-                and npcFlag
+                and data.hasAIMesh
             )
 
         data.aimExcluded =
@@ -510,17 +454,11 @@ function ESP.Start(S)
             or bones6
 
         for _, bone in ipairs(standardBones) do
-            local a =
-                data.lowerParts[bone[1]:lower()]
-
-            local b =
-                data.lowerParts[bone[2]:lower()]
+            local a = data.lowerParts[bone[1]:lower()]
+            local b = data.lowerParts[bone[2]:lower()]
 
             if a and b then
-                data.bones[#data.bones + 1] = {
-                    a,
-                    b
-                }
+                data.bones[#data.bones + 1] = {a, b}
             end
         end
 
@@ -531,16 +469,12 @@ function ESP.Start(S)
                 local a = joint.Part0
                 local b = joint.Part1
 
-                if a
-                    and b
+                if a and b
                     and a ~= b
                     and partSet[a]
                     and partSet[b] then
 
-                    data.bones[#data.bones + 1] = {
-                        a,
-                        b
-                    }
+                    data.bones[#data.bones + 1] = {a, b}
                 end
             end
         end
@@ -596,9 +530,7 @@ function ESP.Start(S)
             local present = {}
 
             for _, object in ipairs(model:GetDescendants()) do
-                if object:IsA("BasePart")
-                    or object:IsA("Model") then
-
+                if object:IsA("BasePart") then
                     present[object] = true
 
                     if not data.nameEvents[object] then
@@ -822,10 +754,7 @@ function ESP.Start(S)
             return nil
         end
 
-        return Vector2.new(
-            point.X,
-            point.Y
-        )
+        return Vector2.new(point.X, point.Y)
     end
 
     local function drawLine(line, a, b, viewport)
@@ -889,8 +818,7 @@ function ESP.Start(S)
 
         if data.lastDistance ~= rounded then
             data.lastDistance = rounded
-            label.Text =
-                tostring(rounded) .. " studs"
+            label.Text = tostring(rounded) .. " studs"
         end
 
         if label.Color ~= S.Color then
@@ -908,16 +836,13 @@ function ESP.Start(S)
         viewport,
         distance
     )
-        local need2D =
-            S.Box2D or S.DistanceESP
-
+        local need2D = S.Box2D or S.DistanceESP
         local need3D = S.Box3D
 
         if not need2D and not need3D then
             hideLines(data.box2D)
             hideLines(data.box3D)
             hideDistance(data)
-
             return
         end
 
@@ -983,9 +908,7 @@ function ESP.Start(S)
             if need2D then
                 for _, sign in ipairs(signs) do
                     local worldPoint =
-                        cf:PointToWorldSpace(
-                            sign * half
-                        )
+                        cf:PointToWorldSpace(sign * half)
 
                     local point =
                         project(camera, worldPoint)
@@ -1007,7 +930,6 @@ function ESP.Start(S)
             hideLines(data.box2D)
             hideLines(data.box3D)
             hideDistance(data)
-
             return
         end
 
@@ -1022,13 +944,10 @@ function ESP.Start(S)
             and minY <= viewport.Y
 
         if S.Box2D and validBounds then
-            if not data.box2D then
-                data.box2D = newLines(4)
-            end
+            data.box2D = data.box2D or newLines(4)
 
             local left = math.floor(minX)
             local top = math.floor(minY)
-
             local right = math.ceil(maxX)
             local bottom = math.ceil(maxY)
 
@@ -1037,25 +956,10 @@ function ESP.Start(S)
             local c = Vector2.new(right, bottom)
             local d = Vector2.new(left, bottom)
 
-            drawLine(
-                data.box2D[1],
-                a, b, viewport
-            )
-
-            drawLine(
-                data.box2D[2],
-                b, c, viewport
-            )
-
-            drawLine(
-                data.box2D[3],
-                c, d, viewport
-            )
-
-            drawLine(
-                data.box2D[4],
-                d, a, viewport
-            )
+            drawLine(data.box2D[1], a, b, viewport)
+            drawLine(data.box2D[2], b, c, viewport)
+            drawLine(data.box2D[3], c, d, viewport)
+            drawLine(data.box2D[4], d, a, viewport)
         else
             hideLines(data.box2D)
         end
@@ -1104,9 +1008,7 @@ function ESP.Start(S)
             end
 
             if allValid then
-                if not data.box3D then
-                    data.box3D = newLines(12)
-                end
+                data.box3D = data.box3D or newLines(12)
 
                 for i, edge in ipairs(edges) do
                     drawLine(
@@ -1130,9 +1032,7 @@ function ESP.Start(S)
         data,
         viewport
     )
-        if not S.Skeleton
-            or #data.bones == 0 then
-
+        if not S.Skeleton or #data.bones == 0 then
             hideLines(data.skeleton)
             return
         end
@@ -1185,9 +1085,7 @@ function ESP.Start(S)
         renderName,
         Enum.RenderPriority.Camera.Value + 1,
         function()
-            if not alive then
-                return
-            end
+            if not alive then return end
 
             local camera = Workspace.CurrentCamera
 
@@ -1201,22 +1099,17 @@ function ESP.Start(S)
 
             local viewport = camera.ViewportSize
             local cameraPosition = camera.CFrame.Position
-
-            local distanceLimit =
-                tonumber(S.Distance) or 1500
+            local distanceLimit = tonumber(S.Distance) or 1500
 
             local maxDistance =
                 distanceLimit * distanceLimit
 
             local localPosition = cameraPosition
-
             local character = player.Character
 
             if character then
                 local root =
-                    character:FindFirstChild(
-                        "HumanoidRootPart"
-                    )
+                    character:FindFirstChild("HumanoidRootPart")
                     or character:FindFirstChild("Root")
                     or character:FindFirstChild("Head")
 
@@ -1229,9 +1122,7 @@ function ESP.Start(S)
                         and data.root
                         and data.root.Parent then
 
-                        localPosition =
-                            data.root.Position
-
+                        localPosition = data.root.Position
                         break
                     end
                 end
@@ -1258,10 +1149,7 @@ function ESP.Start(S)
                     local offset =
                         data.root.Position - cameraPosition
 
-                    local distanceSquared =
-                        offset:Dot(offset)
-
-                    if distanceSquared > maxDistance then
+                    if offset:Dot(offset) > maxDistance then
                         hideAll(data)
                     else
                         data.hidden = false
@@ -1296,15 +1184,11 @@ function ESP.Start(S)
     )
 
     local function destroy()
-        if not alive then
-            return
-        end
+        if not alive then return end
 
         alive = false
 
-        RunService:UnbindFromRenderStep(
-            renderName
-        )
+        RunService:UnbindFromRenderStep(renderName)
 
         for _, connection in ipairs(connections) do
             connection:Disconnect()
@@ -1320,11 +1204,8 @@ function ESP.Start(S)
 
     return {
         Version = ESP.Version,
-
         Destroy = destroy,
-
         CanTarget = canTarget,
-
         CanRender = canRender,
 
         GetTargets = function()
