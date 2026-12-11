@@ -1,4 +1,3 @@
--- Violet bootstrap. Upload all three files to the repository root.
 local BASE = "https://raw.githubusercontent.com/muhammedeurdkeem-stack/zzx/main/"
 
 local function loadModule(name)
@@ -11,7 +10,8 @@ local function loadModule(name)
 end
 
 local S = { Enabled = true, Box2D = true, Box3D = false, Skeleton = false,
-    Distance = 1500, Thickness = 1, Padding = 3, Color = Color3.new(1,1,1),
+    Distance = 1500, Color = Color3.new(1,1,1), Chams = false,
+    ChamsColor = Color3.fromRGB(163,92,232), NoRecoil = false,
     ShowCount = true, MenuKey = Enum.KeyCode.RightShift }
 
 local ESP = loadModule("esp")
