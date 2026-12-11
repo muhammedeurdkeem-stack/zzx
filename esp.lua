@@ -153,7 +153,7 @@ function ESP.Start(S)
 
         label.Visible = false
         label.Center = true
-        label.Outline = true
+        label.Outline = false
         label.OutlineColor = BLACK
         label.Color = S.Color
         label.Transparency = 1
