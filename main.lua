@@ -7,6 +7,7 @@ local S = {
     Box3D = false,
     Skeleton = false,
     NPCESP = false,
+    DistanceESP = false,
     Distance = 1500,
     Color = Color3.new(1, 1, 1),
 
@@ -18,6 +19,7 @@ local S = {
     ShowFOV = false,
 
     NoRecoil = false,
+    MenuScale = 1,
     MenuOpen = true,
     MenuKey = Enum.KeyCode.RightShift
 }
@@ -29,7 +31,7 @@ local canSave = type(readfile) == "function"
 
 local boolKeys = {
     "Enabled", "Box2D", "Box3D",
-    "Skeleton", "NPCESP",
+    "Skeleton", "NPCESP", "DistanceESP",
     "AimEnabled", "ShowFOV", "NoRecoil"
 }
 
@@ -37,7 +39,8 @@ local numberKeys = {
     Distance = {100, 3000},
     AimSensitivity = {1, 100},
     MouseSmoothing = {0, 100},
-    AimFOV = {50, 600}
+    AimFOV = {50, 600},
+    MenuScale = {0.65, 1.65}
 }
 
 local targets = {
@@ -67,7 +70,9 @@ local function loadSettings()
 
     for key, limits in pairs(numberKeys) do
         if finite(data[key]) then
-            S[key] = math.clamp(data[key], limits[1], limits[2])
+            S[key] = math.clamp(
+                data[key], limits[1], limits[2]
+            )
         end
     end
 
@@ -83,10 +88,10 @@ local function loadSettings()
         and finite(rgb[3]) then
 
         local divisor = 255
-        local version = tonumber(data.Version) or 0
 
-        if version < 3
+        if (tonumber(data.Version) or 0) < 3
             and math.max(rgb[1], rgb[2], rgb[3]) <= 1 then
+
             divisor = 1
         end
 
@@ -106,7 +111,7 @@ local function saveSettings()
 
     pcall(function()
         local data = {
-            Version = 5,
+            Version = 6,
             AimPart = S.AimPart,
             Color = {
                 math.round(S.Color.R * 255),
@@ -123,7 +128,10 @@ local function saveSettings()
             data[key] = S[key]
         end
 
-        writefile(ConfigPath, HttpService:JSONEncode(data))
+        writefile(
+            ConfigPath,
+            HttpService:JSONEncode(data)
+        )
     end)
 end
 
@@ -143,7 +151,9 @@ local function scheduleSave()
     end)
 end
 
-local originals = setmetatable({}, {__mode = "k"})
+local originals = setmetatable({}, {
+    __mode = "k"
+})
 
 local function setRecoil(enabled)
     if not enabled then
@@ -191,20 +201,26 @@ local function setRecoil(enabled)
 end
 
 local function change(key, value)
-    if unloaded or S[key] == nil then return false end
+    if unloaded or S[key] == nil then
+        return false
+    end
 
     if numberKeys[key] then
         if not finite(value) then return false end
 
         local limits = numberKeys[key]
-        value = math.clamp(value, limits[1], limits[2])
 
+        value = math.clamp(
+            value, limits[1], limits[2]
+        )
     elseif key == "AimPart" then
-        if not table.find(targets, value) then return false end
-
+        if not table.find(targets, value) then
+            return false
+        end
     elseif key == "Color" then
-        if typeof(value) ~= "Color3" then return false end
-
+        if typeof(value) ~= "Color3" then
+            return false
+        end
     elseif type(S[key]) ~= type(value) then
         return false
     end
@@ -223,7 +239,9 @@ end
 
 local function loadModule(name)
     local source = game:HttpGet(BASE .. name .. ".lua")
-    local chunk, err = loadstring(source, "@" .. name .. ".lua")
+    local chunk, err = loadstring(
+        source, "@" .. name .. ".lua"
+    )
 
     assert(chunk, err)
 
@@ -255,6 +273,7 @@ local interface
 
 local function unload()
     if unloaded then return end
+
     unloaded = true
 
     if saveTask then
