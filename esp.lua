@@ -16,39 +16,19 @@ function ESP.Start(S)
     local BLACK = Color3.fromRGB(8, 8, 10)
 
     local bodyNames = {
-        "Head",
-        "UpperTorso",
-        "LowerTorso",
-        "LeftUpperArm",
-        "LeftLowerArm",
-        "LeftHand",
-        "RightUpperArm",
-        "RightLowerArm",
-        "RightHand",
-        "LeftUpperLeg",
-        "LeftLowerLeg",
-        "LeftFoot",
-        "RightUpperLeg",
-        "RightLowerLeg",
-        "RightFoot",
-        "Torso",
-        "Left Arm",
-        "Right Arm",
-        "Left Leg",
-        "Right Leg"
+        "Head", "UpperTorso", "LowerTorso",
+        "LeftUpperArm", "LeftLowerArm", "LeftHand",
+        "RightUpperArm", "RightLowerArm", "RightHand",
+        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+        "RightUpperLeg", "RightLowerLeg", "RightFoot",
+        "Torso", "Left Arm", "Right Arm",
+        "Left Leg", "Right Leg"
     }
 
     local rootNames = {
-        "humanoidrootpart",
-        "root",
-        "rootpart",
-        "lowertorso",
-        "uppertorso",
-        "torso",
-        "pelvis",
-        "hips",
-        "body",
-        "head"
+        "humanoidrootpart", "root", "rootpart",
+        "lowertorso", "uppertorso", "torso",
+        "pelvis", "hips", "body", "head"
     }
 
     local bones15 = {
@@ -88,32 +68,34 @@ function ESP.Start(S)
     }
 
     local edges = {
-        {1, 2},
-        {2, 3},
-        {3, 4},
-        {4, 1},
-        {5, 6},
-        {6, 7},
-        {7, 8},
-        {8, 5},
-        {1, 5},
-        {2, 6},
-        {3, 7},
-        {4, 8}
+        {1, 2}, {2, 3}, {3, 4}, {4, 1},
+        {5, 6}, {6, 7}, {7, 8}, {8, 5},
+        {1, 5}, {2, 6}, {3, 7}, {4, 8}
     }
 
     local function connect(signal, callback)
         local connection = signal:Connect(callback)
-
         connections[#connections + 1] = connection
-
         return connection
     end
 
-    local function destroyDrawing(object)
+    local function isWorldModelExcluded(object)
         if not object then
-            return
+            return false
         end
+
+        local worldModel = player:FindFirstChild("WorldModel")
+
+        if not worldModel then
+            return false
+        end
+
+        return object == worldModel
+            or object:IsDescendantOf(worldModel)
+    end
+
+    local function destroyDrawing(object)
+        if not object then return end
 
         if not pcall(function()
             object:Destroy()
@@ -155,9 +137,7 @@ function ESP.Start(S)
     end
 
     local function hideLines(lines)
-        if not lines then
-            return
-        end
+        if not lines then return end
 
         for _, line in ipairs(lines) do
             hideLine(line)
@@ -165,9 +145,7 @@ function ESP.Start(S)
     end
 
     local function destroyLines(lines)
-        if not lines then
-            return
-        end
+        if not lines then return end
 
         for _, line in ipairs(lines) do
             destroyDrawing(line.Main)
@@ -197,9 +175,7 @@ function ESP.Start(S)
     end
 
     local function hideAll(data)
-        if data.hidden then
-            return
-        end
+        if data.hidden then return end
 
         hideLines(data.box2D)
         hideLines(data.box3D)
@@ -226,9 +202,7 @@ function ESP.Start(S)
     local function remove(model)
         local data = cache[model]
 
-        if not data then
-            return
-        end
+        if not data then return end
 
         cache[model] = nil
 
@@ -325,6 +299,10 @@ function ESP.Start(S)
             return false
         end
 
+        if isWorldModelExcluded(object) then
+            return false
+        end
+
         if object.Name == "DefaultHigh"
             or object.Name == "FakeHead" then
 
@@ -357,12 +335,17 @@ function ESP.Start(S)
             customCharacter(model)
             and data.hasDefaultHigh
 
+        local worldExcluded =
+            isWorldModelExcluded(model)
+
         data.aimExcluded =
-            defaultHigh
+            worldExcluded
+            or defaultHigh
             or data.hasHinge
 
         data.visualExcluded =
-            defaultHigh
+            worldExcluded
+            or defaultHigh
             or (
                 model.Name == "Male"
                 and data.hasHinge
@@ -381,6 +364,11 @@ function ESP.Start(S)
     end
 
     local function refreshRig(model, data)
+        if isWorldModelExcluded(model) then
+            remove(model)
+            return
+        end
+
         table.clear(data.parts)
         table.clear(data.lowerParts)
         table.clear(data.body)
@@ -392,9 +380,7 @@ function ESP.Start(S)
             model:FindFirstChildOfClass("Humanoid")
 
         data.controller =
-            model:FindFirstChildOfClass(
-                "AnimationController"
-            )
+            model:FindFirstChildOfClass("AnimationController")
 
         data.hasHinge = false
         data.hasDefaultHigh = false
@@ -406,6 +392,10 @@ function ESP.Start(S)
         local joints = {}
 
         for _, object in ipairs(model:GetDescendants()) do
+            if isWorldModelExcluded(object) then
+                continue
+            end
+
             if object:IsA("HingeConstraint") then
                 data.hasHinge = true
 
@@ -516,17 +506,11 @@ function ESP.Start(S)
             or bones6
 
         for _, bone in ipairs(standardBones) do
-            local a =
-                data.lowerParts[bone[1]:lower()]
-
-            local b =
-                data.lowerParts[bone[2]:lower()]
+            local a = data.lowerParts[bone[1]:lower()]
+            local b = data.lowerParts[bone[2]:lower()]
 
             if a and b then
-                data.bones[#data.bones + 1] = {
-                    a,
-                    b
-                }
+                data.bones[#data.bones + 1] = {a, b}
             end
         end
 
@@ -537,16 +521,12 @@ function ESP.Start(S)
                 local a = joint.Part0
                 local b = joint.Part1
 
-                if a
-                    and b
+                if a and b
                     and a ~= b
                     and partSet[a]
                     and partSet[b] then
 
-                    data.bones[#data.bones + 1] = {
-                        a,
-                        b
-                    }
+                    data.bones[#data.bones + 1] = {a, b}
                 end
             end
         end
@@ -559,15 +539,14 @@ function ESP.Start(S)
             or not model
             or not model:IsA("Model")
             or cache[model]
+            or isWorldModelExcluded(model)
             or not model:IsDescendantOf(Workspace) then
 
             return
         end
 
         if not model:FindFirstChildOfClass("Humanoid")
-            and not model:FindFirstChildOfClass(
-                "AnimationController"
-            )
+            and not model:FindFirstChildOfClass("AnimationController")
             and not explicitlyNPC(model)
             and not customCharacter(model) then
 
@@ -601,6 +580,10 @@ function ESP.Start(S)
             local present = {}
 
             for _, object in ipairs(model:GetDescendants()) do
+                if isWorldModelExcluded(object) then
+                    continue
+                end
+
                 if object:IsA("BasePart")
                     or object:IsA("Model") then
 
@@ -608,9 +591,8 @@ function ESP.Start(S)
 
                     if not data.nameEvents[object] then
                         data.nameEvents[object] =
-                            object:GetPropertyChangedSignal(
-                                "Name"
-                            ):Connect(function()
+                            object:GetPropertyChangedSignal("Name")
+                            :Connect(function()
                                 if not alive
                                     or cache[model] ~= data then
 
@@ -647,7 +629,15 @@ function ESP.Start(S)
         end
 
         scheduleRefresh = function()
-            if data.pending or not alive then
+            if not alive
+                or data.pending
+                or cache[model] ~= data then
+
+                return
+            end
+
+            if isWorldModelExcluded(model) then
+                remove(model)
                 return
             end
 
@@ -662,19 +652,29 @@ function ESP.Start(S)
                     return
                 end
 
-                if not model:IsDescendantOf(Workspace) then
+                if isWorldModelExcluded(model)
+                    or not model:IsDescendantOf(Workspace) then
+
                     remove(model)
                     return
                 end
 
                 refreshRig(model, data)
-                watchNames()
+
+                if cache[model] == data then
+                    watchNames()
+                end
             end)
         end
 
         data.Refresh = scheduleRefresh
 
         refreshRig(model, data)
+
+        if cache[model] ~= data then
+            return
+        end
+
         watchNames()
 
         data.events[#data.events + 1] =
@@ -682,6 +682,15 @@ function ESP.Start(S)
                 if not alive
                     or cache[model] ~= data then
 
+                    return
+                end
+
+                if isWorldModelExcluded(model) then
+                    remove(model)
+                    return
+                end
+
+                if isWorldModelExcluded(object) then
                     return
                 end
 
@@ -708,9 +717,7 @@ function ESP.Start(S)
             end)
 
         data.events[#data.events + 1] =
-            model.DescendantRemoving:Connect(
-                scheduleRefresh
-            )
+            model.DescendantRemoving:Connect(scheduleRefresh)
 
         data.events[#data.events + 1] =
             model:GetPropertyChangedSignal("Name")
@@ -724,14 +731,19 @@ function ESP.Start(S)
             end)
 
         data.events[#data.events + 1] =
-            model:GetPropertyChangedSignal(
-                "PrimaryPart"
-            ):Connect(scheduleRefresh)
+            model:GetPropertyChangedSignal("PrimaryPart")
+            :Connect(scheduleRefresh)
 
         data.events[#data.events + 1] =
-            model.AncestryChanged:Connect(
-                scheduleRefresh
-            )
+            model.AncestryChanged:Connect(function()
+                if isWorldModelExcluded(model)
+                    or not model:IsDescendantOf(Workspace) then
+
+                    remove(model)
+                else
+                    scheduleRefresh()
+                end
+            end)
 
         for _, attribute in ipairs({
             "NPC",
@@ -740,13 +752,18 @@ function ESP.Start(S)
             "OwnerUserId"
         }) do
             data.events[#data.events + 1] =
-                model:GetAttributeChangedSignal(
-                    attribute
-                ):Connect(scheduleRefresh)
+                model:GetAttributeChangedSignal(attribute)
+                :Connect(scheduleRefresh)
         end
     end
 
     local function discover(object)
+        if not alive
+            or isWorldModelExcluded(object) then
+
+            return
+        end
+
         if object:IsA("Humanoid")
             or object:IsA("AnimationController") then
 
@@ -762,34 +779,48 @@ function ESP.Start(S)
             if customCharacter(object)
                 or explicitlyNPC(object)
                 or object:FindFirstChildOfClass("Humanoid")
-                or object:FindFirstChildOfClass(
-                    "AnimationController"
-                ) then
+                or object:FindFirstChildOfClass("AnimationController") then
 
                 register(object)
             end
         end
     end
 
-    connect(
-        Workspace.DescendantAdded,
-        discover
-    )
+    connect(Workspace.DescendantAdded, discover)
 
-    connect(
-        Workspace.DescendantRemoving,
-        function(object)
-            if cache[object] then
-                remove(object)
+    connect(Workspace.DescendantRemoving, function(object)
+        if cache[object] then
+            remove(object)
+        end
+    end)
+
+    connect(player.DescendantAdded, function(object)
+        if not isWorldModelExcluded(object) then
+            return
+        end
+
+        if cache[object] then
+            remove(object)
+        end
+
+        if object:IsA("Model")
+            or object.Name == "WorldModel" then
+
+            for model in pairs(cache) do
+                if isWorldModelExcluded(model) then
+                    remove(model)
+                end
             end
         end
-    )
+    end)
 
     for _, tag in ipairs({"NPC", "AI"}) do
         connect(
             CollectionService:GetInstanceAddedSignal(tag),
             function(object)
-                if not object:IsA("Model") then
+                if not object:IsA("Model")
+                    or isWorldModelExcluded(object) then
+
                     return
                 end
 
@@ -816,9 +847,11 @@ function ESP.Start(S)
     end
 
     local function valid(model, data)
-        if not model:IsDescendantOf(Workspace)
+        if isWorldModelExcluded(model)
+            or not model:IsDescendantOf(Workspace)
             or not data.eligible
             or not data.root
+            or isWorldModelExcluded(data.root)
             or not data.root:IsDescendantOf(model)
             or model:GetAttribute("Dead") == true then
 
@@ -832,13 +865,8 @@ function ESP.Start(S)
 
         local health = model:GetAttribute("Health")
 
-        if type(health) == "number"
-            and health <= 0 then
-
-            return false
-        end
-
-        return true
+        return type(health) ~= "number"
+            or health > 0
     end
 
     local function canTarget(model, data)
@@ -846,7 +874,8 @@ function ESP.Start(S)
             return false
         end
 
-        if isSelf(model, data)
+        if isWorldModelExcluded(model)
+            or isSelf(model, data)
             or data.aimExcluded
             or data.hasHinge then
 
@@ -865,7 +894,8 @@ function ESP.Start(S)
             return false
         end
 
-        if isSelf(model, data)
+        if isWorldModelExcluded(model)
+            or isSelf(model, data)
             or data.visualExcluded then
 
             return false
@@ -879,61 +909,41 @@ function ESP.Start(S)
     end
 
     local function project(camera, position)
-        local point =
-            camera:WorldToViewportPoint(position)
+        local point = camera:WorldToViewportPoint(position)
 
         if point.Z <= 0.1 then
             return nil
         end
 
-        return Vector2.new(
-            point.X,
-            point.Y
-        )
+        return Vector2.new(point.X, point.Y)
     end
 
     local function drawLine(line, a, b, viewport)
-        if not a
-            or not b
+        if not a or not b
             or (a.X < 0 and b.X < 0)
             or (a.Y < 0 and b.Y < 0)
-            or (
-                a.X > viewport.X
-                and b.X > viewport.X
-            )
-            or (
-                a.Y > viewport.Y
-                and b.Y > viewport.Y
-            ) then
+            or (a.X > viewport.X and b.X > viewport.X)
+            or (a.Y > viewport.Y and b.Y > viewport.Y) then
 
             hideLine(line)
             return
         end
 
-        local main = line.Main
-        local outline = line.Outline
+        line.Main.From = a
+        line.Main.To = b
 
-        main.From = a
-        main.To = b
+        line.Outline.From = a
+        line.Outline.To = b
 
-        outline.From = a
-        outline.To = b
-
-        if main.Color ~= S.Color then
-            main.Color = S.Color
+        if line.Main.Color ~= S.Color then
+            line.Main.Color = S.Color
         end
 
-        main.Visible = true
-        outline.Visible = true
+        line.Main.Visible = true
+        line.Outline.Visible = true
     end
 
-    local function updateDistance(
-        data,
-        distance,
-        x,
-        y,
-        viewport
-    )
+    local function updateDistance(data, distance, x, y, viewport)
         if not S.DistanceESP
             or x < 0
             or x > viewport.X
@@ -944,18 +954,15 @@ function ESP.Start(S)
             return
         end
 
-        if not data.distanceLabel then
-            data.distanceLabel = newDistance()
-        end
+        data.distanceLabel =
+            data.distanceLabel or newDistance()
 
         local label = data.distanceLabel
         local rounded = math.round(distance)
 
         if data.lastDistance ~= rounded then
             data.lastDistance = rounded
-
-            label.Text =
-                tostring(rounded) .. " studs"
+            label.Text = tostring(rounded) .. " studs"
         end
 
         if label.Color ~= S.Color then
@@ -966,46 +973,32 @@ function ESP.Start(S)
         label.Visible = true
     end
 
-    local function updateBoxes(
-        camera,
-        model,
-        data,
-        viewport,
-        distance
-    )
-        local need2D =
-            S.Box2D or S.DistanceESP
-
+    local function updateBoxes(camera, model, data, viewport, distance)
+        local need2D = S.Box2D or S.DistanceESP
         local need3D = S.Box3D
 
         if not need2D and not need3D then
             hideLines(data.box2D)
             hideLines(data.box3D)
             hideDistance(data)
-
             return
         end
 
         local basis = data.root.CFrame
 
-        local minX = math.huge
-        local minY = math.huge
-        local maxX = -math.huge
-        local maxY = -math.huge
+        local minX, minY = math.huge, math.huge
+        local maxX, maxY = -math.huge, -math.huge
 
-        local lx = math.huge
-        local ly = math.huge
-        local lz = math.huge
-
-        local hx = -math.huge
-        local hy = -math.huge
-        local hz = -math.huge
+        local lx, ly, lz = math.huge, math.huge, math.huge
+        local hx, hy, hz = -math.huge, -math.huge, -math.huge
 
         local found = false
         local nearPlane = false
 
         for _, part in ipairs(data.body) do
-            if not part:IsDescendantOf(model) then
+            if isWorldModelExcluded(part)
+                or not part:IsDescendantOf(model) then
+
                 continue
             end
 
@@ -1047,13 +1040,10 @@ function ESP.Start(S)
 
             if need2D then
                 for _, sign in ipairs(signs) do
-                    local worldPoint =
-                        cf:PointToWorldSpace(
-                            sign * half
-                        )
-
-                    local point =
-                        project(camera, worldPoint)
+                    local point = project(
+                        camera,
+                        cf:PointToWorldSpace(sign * half)
+                    )
 
                     if point then
                         minX = math.min(minX, point.X)
@@ -1072,7 +1062,6 @@ function ESP.Start(S)
             hideLines(data.box2D)
             hideLines(data.box3D)
             hideDistance(data)
-
             return
         end
 
@@ -1087,13 +1076,10 @@ function ESP.Start(S)
             and minY <= viewport.Y
 
         if S.Box2D and validBounds then
-            if not data.box2D then
-                data.box2D = newLines(4)
-            end
+            data.box2D = data.box2D or newLines(4)
 
             local left = math.floor(minX)
             local top = math.floor(minY)
-
             local right = math.ceil(maxX)
             local bottom = math.ceil(maxY)
 
@@ -1102,33 +1088,10 @@ function ESP.Start(S)
             local c = Vector2.new(right, bottom)
             local d = Vector2.new(left, bottom)
 
-            drawLine(
-                data.box2D[1],
-                a,
-                b,
-                viewport
-            )
-
-            drawLine(
-                data.box2D[2],
-                b,
-                c,
-                viewport
-            )
-
-            drawLine(
-                data.box2D[3],
-                c,
-                d,
-                viewport
-            )
-
-            drawLine(
-                data.box2D[4],
-                d,
-                a,
-                viewport
-            )
+            drawLine(data.box2D[1], a, b, viewport)
+            drawLine(data.box2D[2], b, c, viewport)
+            drawLine(data.box2D[3], c, d, viewport)
+            drawLine(data.box2D[4], d, a, viewport)
         else
             hideLines(data.box2D)
         end
@@ -1161,13 +1124,10 @@ function ESP.Start(S)
             local allValid = true
 
             for i, sign in ipairs(signs) do
-                local worldPoint =
-                    basis:PointToWorldSpace(
-                        center + sign * half
-                    )
-
-                local point =
-                    project(camera, worldPoint)
+                local point = project(
+                    camera,
+                    basis:PointToWorldSpace(center + sign * half)
+                )
 
                 data.corners[i] = point
 
@@ -1177,9 +1137,7 @@ function ESP.Start(S)
             end
 
             if allValid then
-                if not data.box3D then
-                    data.box3D = newLines(12)
-                end
+                data.box3D = data.box3D or newLines(12)
 
                 for i, edge in ipairs(edges) do
                     drawLine(
@@ -1197,15 +1155,8 @@ function ESP.Start(S)
         end
     end
 
-    local function updateSkeleton(
-        camera,
-        model,
-        data,
-        viewport
-    )
-        if not S.Skeleton
-            or #data.bones == 0 then
-
+    local function updateSkeleton(camera, model, data, viewport)
+        if not S.Skeleton or #data.bones == 0 then
             hideLines(data.skeleton)
             return
         end
@@ -1214,9 +1165,7 @@ function ESP.Start(S)
             or #data.skeleton ~= #data.bones then
 
             destroyLines(data.skeleton)
-
-            data.skeleton =
-                newLines(#data.bones)
+            data.skeleton = newLines(#data.bones)
         end
 
         local projected = data.projected
@@ -1227,9 +1176,10 @@ function ESP.Start(S)
             local result = projected[part]
 
             if result == nil then
-                if part:IsDescendantOf(model) then
-                    result =
-                        project(camera, part.Position)
+                if part:IsDescendantOf(model)
+                    and not isWorldModelExcluded(part) then
+
+                    result = project(camera, part.Position)
                         or false
                 else
                     result = false
@@ -1258,9 +1208,7 @@ function ESP.Start(S)
         renderName,
         Enum.RenderPriority.Camera.Value + 1,
         function()
-            if not alive then
-                return
-            end
+            if not alive then return end
 
             local camera = Workspace.CurrentCamera
 
@@ -1272,17 +1220,11 @@ function ESP.Start(S)
                 return
             end
 
-            local viewport =
-                camera.ViewportSize
+            local viewport = camera.ViewportSize
+            local cameraPosition = camera.CFrame.Position
 
-            local cameraPosition =
-                camera.CFrame.Position
-
-            local distanceLimit =
-                tonumber(S.Distance) or 1500
-
-            local maxDistance =
-                distanceLimit * distanceLimit
+            local distanceLimit = tonumber(S.Distance) or 1500
+            local maxDistance = distanceLimit * distanceLimit
 
             local localPosition = cameraPosition
 
@@ -1291,9 +1233,7 @@ function ESP.Start(S)
 
                 if character then
                     local root =
-                        character:FindFirstChild(
-                            "HumanoidRootPart"
-                        )
+                        character:FindFirstChild("HumanoidRootPart")
                         or character:FindFirstChild("Root")
                         or character:FindFirstChild("Head")
 
@@ -1306,9 +1246,7 @@ function ESP.Start(S)
                             and data.root
                             and data.root.Parent then
 
-                            localPosition =
-                                data.root.Position
-
+                            localPosition = data.root.Position
                             break
                         end
                     end
@@ -1325,7 +1263,9 @@ function ESP.Start(S)
                 )
 
             for model, data in pairs(cache) do
-                if not model:IsDescendantOf(Workspace) then
+                if isWorldModelExcluded(model)
+                    or not model:IsDescendantOf(Workspace) then
+
                     remove(model)
 
                 elseif not enabled
@@ -1336,10 +1276,7 @@ function ESP.Start(S)
                     local offset =
                         data.root.Position - cameraPosition
 
-                    local distanceSquared =
-                        offset:Dot(offset)
-
-                    if distanceSquared > maxDistance then
+                    if offset:Dot(offset) > maxDistance then
                         hideAll(data)
                     else
                         data.hidden = false
@@ -1348,8 +1285,7 @@ function ESP.Start(S)
 
                         if S.DistanceESP then
                             distance = (
-                                data.root.Position
-                                - localPosition
+                                data.root.Position - localPosition
                             ).Magnitude
                         end
 
@@ -1374,15 +1310,11 @@ function ESP.Start(S)
     )
 
     local function destroy()
-        if not alive then
-            return
-        end
+        if not alive then return end
 
         alive = false
 
-        RunService:UnbindFromRenderStep(
-            renderName
-        )
+        RunService:UnbindFromRenderStep(renderName)
 
         for _, connection in ipairs(connections) do
             connection:Disconnect()
@@ -1398,11 +1330,8 @@ function ESP.Start(S)
 
     return {
         Version = ESP.Version,
-
         Destroy = destroy,
-
         CanTarget = canTarget,
-
         CanRender = canRender,
 
         GetTargets = function()
