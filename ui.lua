@@ -19,8 +19,9 @@ function UI.Start(S, getCount, onUnload)
     local configPath = "violet_settings.json"
     local canSave = type(writefile) == "function" and type(readfile) == "function"
     local saveAt, saveState, saveLabel
-    local boolKeys = {"Enabled", "Box2D", "Box3D", "Skeleton", "ShowCount"}
-    local numberKeys = {Distance = {100, 3000, 50}, Thickness = {1, 4, 1}, Padding = {0, 12, 1}}
+    local boolKeys = {"Enabled", "Box2D", "Box3D", "Skeleton", "ShowCount", "Chams", "NoRecoil"}
+    local numberKeys = {Distance = {100, 3000, 50}}
+    local colorKeys = {"Color", "ChamsColor"}
     local function validNumber(n)
         return type(n) == "number" and n == n and math.abs(n) < math.huge
     end
@@ -37,7 +38,7 @@ function UI.Start(S, getCount, onUnload)
         local ok, result = pcall(function()
             return HttpService:JSONDecode(readfile(configPath))
         end)
-        if not ok or type(result) ~= "table" or result.Version ~= 1 then
+        if not ok or type(result) ~= "table" or (result.Version ~= 1 and result.Version ~= 2) then
             setSaveState("Not saved yet")
             return
         end
@@ -47,9 +48,11 @@ function UI.Start(S, getCount, onUnload)
         for key, limits in pairs(numberKeys) do
             if validNumber(result[key]) then S[key] = normalize(result[key], limits) end
         end
-        local rgb = result.Color
-        if type(rgb) == "table" and validNumber(rgb[1]) and validNumber(rgb[2]) and validNumber(rgb[3]) then
-            S.Color = Color3.fromRGB(math.clamp(rgb[1], 0, 255), math.clamp(rgb[2], 0, 255), math.clamp(rgb[3], 0, 255))
+        for _, key in ipairs(colorKeys) do
+            local rgb = result[key]
+            if type(rgb) == "table" and validNumber(rgb[1]) and validNumber(rgb[2]) and validNumber(rgb[3]) then
+                S[key] = Color3.fromRGB(math.clamp(rgb[1], 0, 255), math.clamp(rgb[2], 0, 255), math.clamp(rgb[3], 0, 255))
+            end
         end
         setSaveState("Saved")
     end
@@ -62,15 +65,18 @@ function UI.Start(S, getCount, onUnload)
         if not canSave or not saveAt then return end
         saveAt = nil
         local ok = pcall(function()
-            local data = {Version = 1}
+            local data = {Version = 2}
             for _, key in ipairs(boolKeys) do data[key] = S[key] == true end
             for key, limits in pairs(numberKeys) do data[key] = normalize(tonumber(S[key]) or limits[1], limits) end
-            local color = S.Color or Color3.new(1, 1, 1)
-            data.Color = {math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255)}
+            for _, key in ipairs(colorKeys) do
+                local color = S[key] or Color3.new(1, 1, 1)
+                data[key] = {math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255)}
+            end
             writefile(configPath, HttpService:JSONEncode(data))
         end)
         setSaveState(ok and "Saved" or "Save failed")
     end
+    S.ChamsColor = S.ChamsColor or Color3.fromRGB(163, 92, 232)
     loadSettings()
 
     local C = {
@@ -234,7 +240,7 @@ function UI.Start(S, getCount, onUnload)
         text(f, title, 12, 8, w - 24, 22, 12, C.muted)
         return f
     end
-    local function toggle(parent, label, key, y, w)
+    local function toggle(parent, label, key, y, w, onChange)
         local b = button(parent, "", 8, y, w - 16, 33, C.panel)
         text(b, label, 4, 0, w - 80, 33, 12, C.text)
         local track = frame(b, w - 62, 7, 36, 19, C.off, 10)
@@ -251,7 +257,9 @@ function UI.Start(S, getCount, onUnload)
             end
         end
         connect(b.Activated, function()
-            S[key] = not S[key]
+            local nextValue = not S[key]
+            if onChange and onChange(nextValue) == false then return end
+            S[key] = nextValue
             refresh(true)
             scheduleSave()
         end)
@@ -264,35 +272,46 @@ function UI.Start(S, getCount, onUnload)
         if pointer.UserInputType == Enum.UserInputType.Touch then return pointer == input end
         return input.UserInputType == (moving and Enum.UserInputType.MouseMovement or Enum.UserInputType.MouseButton1)
     end
-    local function slider(parent, label, key, min, max, step, y, w)
+    local function slider(parent, label, key, min, max, step, y, w, getter, setter, gradient)
         text(parent, label, 12, y, w - 76, 20, 12, C.text)
         local value = text(parent, "", w - 65, y, 53, 20, 12, C.muted)
         value.TextXAlignment = Enum.TextXAlignment.Right
-        local bar = frame(parent, 19, y + 29, w - 38, 4, C.off, 2)
-        local fill = frame(bar, 0, 0, 0, 4, C.accent, 2)
-        local knob = frame(bar, 0, -4, 12, 12, C.white, 6)
+        local bar = frame(parent, 22, y + 30, w - 44, 5, gradient and C.white or C.off, 3)
+        local fill = frame(bar, 0, 0, 0, 5, C.accent, 3)
+        local barGradient
+        if gradient then
+            barGradient = make("UIGradient", bar, {Color = gradient()})
+        end
+        local knob = frame(bar, 0, -7, 19, 19, C.row, 7)
+        local knobStroke = stroke(knob, C.accent)
+        local grip = text(knob, "≡", 0, 0, 19, 19, 14, C.white)
+        grip.TextXAlignment = Enum.TextXAlignment.Center
         local hit = make("TextButton", parent, {
-            Position = UDim2.fromOffset(10, y + 19), Size = UDim2.fromOffset(w - 20, 24),
+            Position = UDim2.fromOffset(10, y + 19), Size = UDim2.fromOffset(w - 20, 29),
             BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
             BorderSizePixel = 0, ZIndex = 3
         })
+        local function get() return getter and getter() or S[key] end
         local function refresh()
-            local n = math.clamp(tonumber(S[key]) or min, min, max)
+            local n = math.clamp(tonumber(get()) or min, min, max)
             local a = (n - min) / (max - min)
             fill.Size = UDim2.new(a, 0, 1, 0)
-            fill.Visible = a > 0
-            knob.Position = UDim2.new(a, -6, 0, -4)
-            value.Text = tostring(n)
+            fill.Visible = not gradient and a > 0
+            knob.Position = UDim2.new(a, -9, 0, -7)
+            value.Text = tostring(math.round(n * 100) / 100)
+            if barGradient then barGradient.Color = gradient() end
         end
         local function set(x)
             local a = math.clamp((x - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1)
             local n = math.clamp(min + math.floor((max - min) * a / step + 0.5) * step, min, max)
-            if S[key] ~= n then
-                S[key] = n
+            if get() ~= n then
+                if setter then setter(n) else S[key] = n end
                 refresh()
                 scheduleSave()
             end
         end
+        connect(hit.MouseEnter, function() animate(knob, "hover", {BackgroundColor3 = C.selected}) end)
+        connect(hit.MouseLeave, function() animate(knob, "hover", {BackgroundColor3 = C.row}) end)
         connect(hit.InputBegan, function(input)
             if not isPointer(input) then return end
             cancelInput()
@@ -300,34 +319,83 @@ function UI.Start(S, getCount, onUnload)
             set(input.Position.X)
         end)
         refresh()
+        return refresh
     end
-    local v1 = panel(visual, "Components", 0, 0, 278, 190)
+    local v1 = panel(visual, "Components", 0, 0, 278, 274)
     toggle(v1, "Enable", "Enabled", 32, 278)
     toggle(v1, "2D box", "Box2D", 70, 278)
     toggle(v1, "3D box", "Box3D", 108, 278)
     toggle(v1, "Skeleton", "Skeleton", 146, 278)
-    local v2 = panel(visual, "Rendering", 290, 0, 278, 190)
+    toggle(v1, "Outline chams", "Chams", 184, 278)
+    local v2 = panel(visual, "Rendering", 290, 0, 278, 274)
     slider(v2, "Distance", "Distance", 100, 3000, 50, 34, 278)
-    slider(v2, "Thickness", "Thickness", 1, 4, 1, 85, 278)
-    slider(v2, "Padding", "Padding", 0, 12, 1, 136, 278)
-    local v3 = panel(visual, "Color", 0, 202, 568, 72)
-    local palette = {
-        Color3.new(1, 1, 1), Color3.fromRGB(168, 85, 247), Color3.fromRGB(65, 204, 255),
-        Color3.fromRGB(77, 232, 148), Color3.fromRGB(255, 94, 106), Color3.fromRGB(255, 201, 92)
-    }
     local swatches = {}
-    for i, color in ipairs(palette) do
-        local b = button(v3, "", 12 + (i - 1) * 91, 36, 80, 24, color)
-        local selection = stroke(b, C.accent)
-        selection.Thickness = 2
-        selection.Enabled = S.Color == color or (i == 1 and S.Color == nil)
-        swatches[i] = selection
-        connect(b.Activated, function()
-            S.Color = color
-            for j, s in ipairs(swatches) do s.Enabled = j == i end
-            scheduleSave()
-        end)
+    local picker = panel(visual, "Color picker", 290, 0, 278, 274)
+    picker.Visible = false
+    local pickerTitle = text(picker, "", 12, 29, 190, 20, 13, C.text)
+    local back = button(picker, "Done", 206, 9, 60, 26, C.row)
+    local sample = frame(picker, 12, 49, 254, 25, C.white, 5)
+    stroke(sample)
+    local hex = text(sample, "", 0, 0, 254, 25, 11, C.text)
+    hex.TextXAlignment = Enum.TextXAlignment.Center
+    local colorKey = "Color"
+    local hsv = {0, 0, 100}
+    local refreshers = {}
+    local function syncColor()
+        local c = S[colorKey]
+        sample.BackgroundColor3 = c
+        hex.Text = string.format("#%02X%02X%02X", math.round(c.R*255), math.round(c.G*255), math.round(c.B*255))
+        hex.TextColor3 = (c.R * 0.299 + c.G * 0.587 + c.B * 0.114) > 0.55 and Color3.new(0,0,0) or C.white
+        if swatches[colorKey] then swatches[colorKey].BackgroundColor3 = c end
+        for _, refresh in ipairs(refreshers) do refresh() end
     end
+    local function setChannel(i, n)
+        hsv[i] = n
+        S[colorKey] = Color3.fromHSV(hsv[1] / 360, hsv[2] / 100, hsv[3] / 100)
+        syncColor()
+    end
+    local function hueGradient()
+        local keys = {}
+        for i = 0, 6 do keys[#keys+1] = ColorSequenceKeypoint.new(i/6, Color3.fromHSV(i/6,1,1)) end
+        return ColorSequence.new(keys)
+    end
+    local function saturationGradient()
+        return ColorSequence.new(Color3.fromHSV(hsv[1]/360,0,hsv[3]/100), Color3.fromHSV(hsv[1]/360,1,hsv[3]/100))
+    end
+    local function brightnessGradient()
+        return ColorSequence.new(Color3.new(0,0,0), Color3.fromHSV(hsv[1]/360,hsv[2]/100,1))
+    end
+    local channels = {{"Hue",360,hueGradient},{"Saturation",100,saturationGradient},{"Brightness",100,brightnessGradient}}
+    for i, channel in ipairs(channels) do
+        local index = i
+        refreshers[i] = slider(picker, channel[1], nil, 0, channel[2], 1, 82 + (i-1)*57, 278,
+            function() return hsv[index] end, function(n) setChannel(index,n) end, channel[3])
+    end
+    local function openPicker(key, label)
+        cancelInput()
+        colorKey = key
+        local h,s,v = S[key]:ToHSV()
+        hsv = {math.round(h*360), math.round(s*100), math.round(v*100)}
+        pickerTitle.Text = label
+        syncColor()
+        v2.Visible = false
+        picker.Visible = true
+    end
+    connect(back.Activated, function()
+        cancelInput()
+        picker.Visible = false
+        v2.Visible = true
+    end)
+    local function colorRow(label, key, y)
+        local b = button(v2, "", 12, y, 254, 38, C.row)
+        text(b, label, 10, 0, 174, 38, 12, C.text)
+        local swatch = frame(b, 208, 8, 35, 22, S[key], 5)
+        stroke(swatch)
+        swatches[key] = swatch
+        connect(b.Activated, function() openPicker(key, label) end)
+    end
+    colorRow("ESP color", "Color", 105)
+    colorRow("Chams color", "ChamsColor", 151)
     local c1 = panel(combat, "Combat", 0, 0, 568, 80)
     text(c1, "No modules", 12, 35, 544, 24, 12, C.muted)
     local w1 = panel(world, "World", 0, 0, 568, 80)
@@ -340,6 +408,43 @@ function UI.Start(S, getCount, onUnload)
     saveLabel = text(m2, saveState or "Session only", 12, 30, 254, 22, 11, C.muted)
     local unload = button(m2, "Unload", 12, 70, 254, 36, C.row)
     unload.TextColor3 = Color3.fromRGB(255, 145, 155)
+    local m3 = panel(misc, "Weapon", 0, 134, 568, 140)
+    local recoilStatus = text(m3, "Off", 12, 72, 544, 20, 11, C.muted)
+    local originals = setmetatable({}, {__mode = "k"})
+    local function restoreRecoil()
+        local failed = 0
+        for object, previous in pairs(originals) do
+            local ok = pcall(function()
+                if rawget(object, "RecoilForce") == 0 then rawset(object, "RecoilForce", previous) end
+            end)
+            if ok then originals[object] = nil else failed += 1 end
+        end
+        recoilStatus.Text = failed == 0 and "Off" or "Restore incomplete"
+        return failed == 0
+    end
+    local function setRecoil(enabled)
+        if not enabled then return restoreRecoil() end
+        if type(getgc) ~= "function" then recoilStatus.Text = "Unavailable"; return false end
+        local ok, objects = pcall(getgc, true)
+        if not ok or type(objects) ~= "table" then recoilStatus.Text = "Scan failed"; return false end
+        local modified = 0
+        for _, object in pairs(objects) do
+            if type(object) == "table" and not table.isfrozen(object) then
+                local previous = rawget(object, "RecoilForce")
+                if type(previous) == "number" then
+                    local written = pcall(rawset, object, "RecoilForce", 0)
+                    if written then
+                        if originals[object] == nil then originals[object] = previous end
+                        modified += 1
+                    end
+                end
+            end
+        end
+        recoilStatus.Text = tostring(modified) .. " matched"
+        return modified > 0
+    end
+    if S.NoRecoil and not setRecoil(true) then S.NoRecoil = false; scheduleSave() end
+    toggle(m3, "No recoil", "NoRecoil", 32, 568, setRecoil)
     local dragArea = make("TextButton", main, {
         Position = UDim2.fromOffset(148, 6), Size = UDim2.fromOffset(W - 200, 42),
         BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
@@ -403,6 +508,7 @@ function UI.Start(S, getCount, onUnload)
         if not alive then return end
         alive = false
         saveSettings()
+        restoreRecoil()
         cancelInput()
         for _, slots in pairs(tweens) do
             for _, tween in pairs(slots) do tween:Cancel() end
