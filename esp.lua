@@ -125,10 +125,8 @@ function ESP.Start(S)
     end
 
     local function hideLine(line)
-        if line.Main.Visible then
-            line.Main.Visible = false
-            line.Outline.Visible = false
-        end
+        line.Main.Visible = false
+        line.Outline.Visible = false
     end
 
     local function hide(lines)
@@ -154,7 +152,6 @@ function ESP.Start(S)
         label.Visible = false
         label.Center = true
         label.Outline = false
-        label.OutlineColor = BLACK
         label.Color = S.Color
         label.Transparency = 1
         label.Size = 13
@@ -199,6 +196,20 @@ function ESP.Start(S)
         data.hidden = true
     end
 
+    local function clearVisuals(data)
+        destroyLines(data.box2D)
+        destroyLines(data.box3D)
+        destroyLines(data.skeleton)
+        destroyDrawing(data.distanceLabel)
+
+        data.box2D = nil
+        data.box3D = nil
+        data.skeleton = nil
+        data.distanceLabel = nil
+        data.lastDistance = nil
+        data.hidden = true
+    end
+
     local function remove(model)
         local data = cache[model]
 
@@ -214,10 +225,7 @@ function ESP.Start(S)
             event:Disconnect()
         end
 
-        destroyLines(data.box2D)
-        destroyLines(data.box3D)
-        destroyLines(data.skeleton)
-        destroyDrawing(data.distanceLabel)
+        clearVisuals(data)
     end
 
     local function isBodyPart(object, model)
@@ -228,7 +236,9 @@ function ESP.Start(S)
         local parent = object.Parent
 
         while parent and parent ~= model do
-            if parent:IsA("Accessory") or parent:IsA("Tool") then
+            if parent:IsA("Accessory")
+                or parent:IsA("Tool") then
+
                 return false
             end
 
@@ -243,8 +253,13 @@ function ESP.Start(S)
         table.clear(data.body)
 
         data.isNPC = false
+        data.hasHinge = false
 
         for _, object in ipairs(model:GetDescendants()) do
+            if object:IsA("HingeConstraint") then
+                data.hasHinge = true
+            end
+
             if object:IsA("MeshPart")
                 and object.Name:sub(1, 2):upper() == "AI" then
 
@@ -275,7 +290,9 @@ function ESP.Start(S)
             end
         end
 
-        data.bones = data.parts.UpperTorso and bones15 or bones6
+        data.bones = data.parts.UpperTorso
+            and bones15
+            or bones6
 
         data.root = data.parts.HumanoidRootPart
             or data.parts.Root
@@ -283,6 +300,13 @@ function ESP.Start(S)
             or data.parts.UpperTorso
             or data.parts.Torso
             or data.parts.Head
+
+        data.excluded =
+            model.Name == "Male" and data.hasHinge
+
+        if data.excluded then
+            clearVisuals(data)
+        end
     end
 
     local function register(humanoid)
@@ -305,6 +329,8 @@ function ESP.Start(S)
             projected = {},
             hidden = true,
             isNPC = false,
+            hasHinge = false,
+            excluded = false,
             pending = false
         }
 
@@ -312,14 +338,7 @@ function ESP.Start(S)
 
         refreshRig(model, data)
 
-        local function refresh(object)
-            if not object:IsA("BasePart")
-                and not object:IsA("Model")
-                and not object:IsA("Folder") then
-
-                return
-            end
-
+        local function scheduleRefresh()
             if data.pending then return end
 
             data.pending = true
@@ -333,8 +352,33 @@ function ESP.Start(S)
             end)
         end
 
-        data.events[1] = model.DescendantAdded:Connect(refresh)
-        data.events[2] = model.DescendantRemoving:Connect(refresh)
+        local function refresh(object)
+            if not object:IsA("BasePart")
+                and not object:IsA("Model")
+                and not object:IsA("Folder")
+                and not object:IsA("HingeConstraint") then
+
+                return
+            end
+
+            scheduleRefresh()
+        end
+
+        data.events[1] =
+            model.DescendantAdded:Connect(refresh)
+
+        data.events[2] =
+            model.DescendantRemoving:Connect(refresh)
+
+        data.events[3] =
+            model:GetPropertyChangedSignal("Name"):Connect(function()
+                data.excluded =
+                    model.Name == "Male" and data.hasHinge
+
+                if data.excluded then
+                    clearVisuals(data)
+                end
+            end)
     end
 
     connect(Workspace.DescendantAdded, function(object)
@@ -346,11 +390,13 @@ function ESP.Start(S)
     connect(Workspace.DescendantRemoving, function(object)
         if cache[object] then
             remove(object)
+
         elseif object:IsA("Humanoid") then
-            local data = cache[object.Parent]
+            local model = object.Parent
+            local data = cache[model]
 
             if data and data.humanoid == object then
-                remove(object.Parent)
+                remove(model)
             end
         end
     end)
@@ -372,7 +418,9 @@ function ESP.Start(S)
     local function project(camera, position)
         local p = camera:WorldToViewportPoint(position)
 
-        if p.Z <= 0.1 then return nil end
+        if p.Z <= 0.1 then
+            return nil
+        end
 
         return Vector2.new(p.X, p.Y)
     end
@@ -416,7 +464,8 @@ function ESP.Start(S)
             return
         end
 
-        data.distanceLabel = data.distanceLabel or newDistance()
+        data.distanceLabel =
+            data.distanceLabel or newDistance()
 
         local label = data.distanceLabel
         local rounded = math.round(distance)
@@ -449,8 +498,11 @@ function ESP.Start(S)
         local minX, minY = math.huge, math.huge
         local maxX, maxY = -math.huge, -math.huge
 
-        local lx, ly, lz = math.huge, math.huge, math.huge
-        local hx, hy, hz = -math.huge, -math.huge, -math.huge
+        local lx, ly, lz =
+            math.huge, math.huge, math.huge
+
+        local hx, hy, hz =
+            -math.huge, -math.huge, -math.huge
 
         local found = false
         local nearPlane = false
@@ -469,15 +521,18 @@ function ESP.Start(S)
                         r20, r21, r22 =
                         basis:ToObjectSpace(cf):GetComponents()
 
-                    local ex = math.abs(r00) * half.X
+                    local ex =
+                        math.abs(r00) * half.X
                         + math.abs(r01) * half.Y
                         + math.abs(r02) * half.Z
 
-                    local ey = math.abs(r10) * half.X
+                    local ey =
+                        math.abs(r10) * half.X
                         + math.abs(r11) * half.Y
                         + math.abs(r12) * half.Z
 
-                    local ez = math.abs(r20) * half.X
+                    local ez =
+                        math.abs(r20) * half.X
                         + math.abs(r21) * half.Y
                         + math.abs(r22) * half.Z
 
@@ -500,6 +555,7 @@ function ESP.Start(S)
                         if p then
                             minX = math.min(minX, p.X)
                             minY = math.min(minY, p.Y)
+
                             maxX = math.max(maxX, p.X)
                             maxY = math.max(maxY, p.Y)
                         else
@@ -549,7 +605,8 @@ function ESP.Start(S)
 
         if S.DistanceESP and validBounds then
             updateDistance(
-                data, distance,
+                data,
+                distance,
                 (minX + maxX) * 0.5,
                 maxY + 5,
                 view
@@ -576,7 +633,9 @@ function ESP.Start(S)
             for i, sign in ipairs(signs) do
                 local p = project(
                     camera,
-                    basis:PointToWorldSpace(center + sign * half)
+                    basis:PointToWorldSpace(
+                        center + sign * half
+                    )
                 )
 
                 data.corners[i] = p
@@ -611,7 +670,8 @@ function ESP.Start(S)
             return
         end
 
-        data.skeleton = data.skeleton or newLines(#data.bones)
+        data.skeleton =
+            data.skeleton or newLines(#data.bones)
 
         if #data.skeleton ~= #data.bones then
             destroyLines(data.skeleton)
@@ -619,11 +679,13 @@ function ESP.Start(S)
         end
 
         local projected = data.projected
+
         table.clear(projected)
 
         for name, part in pairs(data.parts) do
             if allowed[name] and part.Parent then
-                projected[name] = project(camera, part.Position)
+                projected[name] =
+                    project(camera, part.Position)
             end
         end
 
@@ -649,7 +711,9 @@ function ESP.Start(S)
 
     local function updateFOV(origin)
         local visible =
-            S.ShowFOV and S.AimEnabled and not S.MenuOpen
+            S.ShowFOV
+            and S.AimEnabled
+            and not S.MenuOpen
 
         if not visible then
             circle.Visible = false
@@ -691,13 +755,15 @@ function ESP.Start(S)
             return nil
         end
 
-        local offset = part.Position - camera.CFrame.Position
+        local offset =
+            part.Position - camera.CFrame.Position
 
         if offset:Dot(offset) > S.Distance * S.Distance then
             return nil
         end
 
-        local p, visible = camera:WorldToViewportPoint(part.Position)
+        local p, visible =
+            camera:WorldToViewportPoint(part.Position)
 
         if not visible or p.Z <= 0.1 then
             return nil
@@ -729,12 +795,16 @@ function ESP.Start(S)
 
         if target and cache[target] then
             point = candidate(
-                camera, target, cache[target], origin
+                camera,
+                target,
+                cache[target],
+                origin
             )
         end
 
         if not point then
             target = nil
+
             local best = math.huge
 
             for model, data in pairs(cache) do
@@ -759,12 +829,14 @@ function ESP.Start(S)
         local response = 3 + (1 - smoothing) * 45
 
         local alpha = math.clamp(
-            (1 - math.exp(-response * math.min(dt, 0.1)))
-                * speed,
+            (1 - math.exp(
+                -response * math.min(dt, 0.1)
+            )) * speed,
             0, 1
         )
 
-        local movement = (point - origin) * alpha + remainder
+        local movement =
+            (point - origin) * alpha + remainder
 
         local x = math.round(movement.X)
         local y = math.round(movement.Y)
@@ -801,7 +873,8 @@ function ESP.Start(S)
         circleOutline.Visible = false
     end)
 
-    local renderName = "VioletRender_" .. tostring(os.clock())
+    local renderName =
+        "VioletRender_" .. tostring(os.clock())
 
     RunService:BindToRenderStep(
         renderName,
@@ -838,13 +911,16 @@ function ESP.Start(S)
             )
 
             local localPosition =
-                localRoot and localRoot:IsA("BasePart")
+                localRoot
+                and localRoot:IsA("BasePart")
                 and localRoot.Position
                 or cameraPosition
 
             local enabled = S.Enabled and (
-                S.Box2D or S.Box3D
-                or S.Skeleton or S.DistanceESP
+                S.Box2D
+                or S.Box3D
+                or S.Skeleton
+                or S.DistanceESP
             )
 
             for model, data in pairs(cache) do
@@ -853,11 +929,21 @@ function ESP.Start(S)
 
                     remove(model)
 
+                elseif data.excluded then
+                    if data.box2D
+                        or data.box3D
+                        or data.skeleton
+                        or data.distanceLabel then
+
+                        clearVisuals(data)
+                    end
+
                 elseif not enabled
                     or not valid(model, data)
                     or (data.isNPC and not S.NPCESP) then
 
                     hideAll(data)
+
                 else
                     local offset =
                         data.root.Position - cameraPosition
@@ -875,8 +961,18 @@ function ESP.Start(S)
                             ).Magnitude
                         end
 
-                        updateBoxes(camera, data, view, distance)
-                        updateSkeleton(camera, data, view)
+                        updateBoxes(
+                            camera,
+                            data,
+                            view,
+                            distance
+                        )
+
+                        updateSkeleton(
+                            camera,
+                            data,
+                            view
+                        )
                     end
                 end
             end
@@ -907,7 +1003,9 @@ function ESP.Start(S)
         target = nil
     end
 
-    return {Destroy = destroy}
+    return {
+        Destroy = destroy
+    }
 end
 
 return ESP
