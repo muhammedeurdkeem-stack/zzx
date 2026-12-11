@@ -7,20 +7,15 @@ local S = {
     Box2D = true,
     Box3D = false,
     Skeleton = false,
-    Chams = false,
     NPCESP = false,
 
     Distance = 1500,
     Color = Color3.new(1, 1, 1),
-    ChamsColor = Color3.fromRGB(163, 92, 232),
 
     AimEnabled = false,
-    AimMode = "Mouse",
     AimPart = "Head",
     AimSensitivity = 50,
     MouseSmoothing = 50,
-    MemorySmoothing = 50,
-    MemoryMethod = "CFrame",
     AimFOV = 250,
 
     NoRecoil = false,
@@ -35,41 +30,42 @@ local canSave =
     and type(writefile) == "function"
 
 local boolKeys = {
-    "Enabled", "Box2D", "Box3D",
-    "Skeleton", "Chams", "NPCESP",
-    "AimEnabled", "NoRecoil"
+    "Enabled",
+    "Box2D",
+    "Box3D",
+    "Skeleton",
+    "NPCESP",
+    "AimEnabled",
+    "NoRecoil"
 }
 
 local numberKeys = {
     Distance = {100, 3000},
     AimSensitivity = {1, 100},
     MouseSmoothing = {0, 100},
-    MemorySmoothing = {0, 100},
     AimFOV = {50, 600}
 }
 
-local colorKeys = {
-    "Color",
-    "ChamsColor"
+local targetOptions = {
+    "Head",
+    "UpperTorso",
+    "LowerTorso",
+    "Root"
 }
 
-local stringKeys = {
-    AimMode = {"Mouse", "Memory"},
-    AimPart = {"Head", "UpperTorso", "LowerTorso", "Root"},
-    MemoryMethod = {"CFrame", "Focus"}
-}
-
-local function validNumber(n)
-    return type(n) == "number"
-        and n == n
-        and math.abs(n) < math.huge
+local function validNumber(value)
+    return type(value) == "number"
+        and value == value
+        and math.abs(value) < math.huge
 end
 
 local function loadSettings()
     if not canSave then return end
 
     local ok, data = pcall(function()
-        return HttpService:JSONDecode(readfile(ConfigPath))
+        return HttpService:JSONDecode(
+            readfile(ConfigPath)
+        )
     end)
 
     if not ok or type(data) ~= "table" then
@@ -92,37 +88,48 @@ local function loadSettings()
         end
     end
 
-    for key, values in pairs(stringKeys) do
-        if table.find(values, data[key]) then
-            S[key] = data[key]
-        end
+    if table.find(targetOptions, data.AimPart) then
+        S.AimPart = data.AimPart
     end
 
-    for _, key in ipairs(colorKeys) do
-        local rgb = data[key]
+    local rgb = data.Color
 
-        if type(rgb) == "table"
-            and validNumber(rgb[1])
-            and validNumber(rgb[2])
-            and validNumber(rgb[3]) then
+    if type(rgb) == "table"
+        and validNumber(rgb[1])
+        and validNumber(rgb[2])
+        and validNumber(rgb[3]) then
 
-            S[key] = Color3.fromRGB(
-                math.clamp(rgb[1], 0, 255),
-                math.clamp(rgb[2], 0, 255),
-                math.clamp(rgb[3], 0, 255)
-            )
+        local divisor = 255
+
+        if (data.Version or 0) < 3
+            and math.max(rgb[1], rgb[2], rgb[3]) <= 1 then
+            divisor = 1
         end
+
+        S.Color = Color3.new(
+            math.clamp(rgb[1] / divisor, 0, 1),
+            math.clamp(rgb[2] / divisor, 0, 1),
+            math.clamp(rgb[3] / divisor, 0, 1)
+        )
     end
 end
 
-local saveVersion = 0
 local unloaded = false
+local saveTask
 
 local function saveSettings()
     if not canSave then return end
 
-    local ok, err = pcall(function()
-        local data = {Version = 3}
+    pcall(function()
+        local data = {
+            Version = 4,
+            AimPart = S.AimPart,
+            Color = {
+                math.round(S.Color.R * 255),
+                math.round(S.Color.G * 255),
+                math.round(S.Color.B * 255)
+            }
+        }
 
         for _, key in ipairs(boolKeys) do
             data[key] = S[key]
@@ -132,37 +139,24 @@ local function saveSettings()
             data[key] = S[key]
         end
 
-        for key in pairs(stringKeys) do
-            data[key] = S[key]
-        end
-
-        for _, key in ipairs(colorKeys) do
-            local color = S[key]
-
-            data[key] = {
-                math.round(color.R * 255),
-                math.round(color.G * 255),
-                math.round(color.B * 255)
-            }
-        end
-
         writefile(
             ConfigPath,
             HttpService:JSONEncode(data)
         )
     end)
-
-    if not ok then
-        warn("[Violet] Config save failed:", err)
-    end
 end
 
 local function scheduleSave()
-    saveVersion += 1
-    local version = saveVersion
+    if not canSave then return end
 
-    task.delay(0.4, function()
-        if not unloaded and version == saveVersion then
+    if saveTask then
+        task.cancel(saveTask)
+    end
+
+    saveTask = task.delay(0.45, function()
+        saveTask = nil
+
+        if not unloaded then
             saveSettings()
         end
     end)
@@ -187,7 +181,6 @@ local function setRecoil(enabled)
     end
 
     if type(getgc) ~= "function" then
-        warn("[Violet] getgc unavailable")
         return false
     end
 
@@ -217,8 +210,6 @@ local function setRecoil(enabled)
         end
     end
 
-    print("[Violet] Recoil tables modified:", modified)
-
     return modified > 0
 end
 
@@ -227,10 +218,28 @@ local function change(key, value)
         return false
     end
 
+    if S[key] == value then
+        return true
+    end
+
     if key == "NoRecoil" then
         if not setRecoil(value) then
             return false
         end
+    end
+
+    if numberKeys[key] then
+        if not validNumber(value) then
+            return false
+        end
+
+        local limits = numberKeys[key]
+
+        value = math.clamp(
+            value,
+            limits[1],
+            limits[2]
+        )
     end
 
     S[key] = value
@@ -240,11 +249,9 @@ local function change(key, value)
 end
 
 local function loadModule(name)
-    local ok, source = pcall(function()
-        return game:HttpGet(BASE .. name .. ".lua")
-    end)
-
-    assert(ok, "Download failed: " .. name)
+    local source = game:HttpGet(
+        BASE .. name .. ".lua"
+    )
 
     local chunk, err = loadstring(
         source,
@@ -284,7 +291,11 @@ local function unload()
     if unloaded then return end
 
     unloaded = true
-    saveVersion += 1
+
+    if saveTask then
+        task.cancel(saveTask)
+        saveTask = nil
+    end
 
     saveSettings()
     setRecoil(false)
@@ -313,7 +324,6 @@ local ok, err = pcall(function()
     interface = UI.Start(
         S,
         change,
-        renderer.GetCount,
         unload,
         saveSettings
     )
@@ -325,8 +335,8 @@ if not ok then
 end
 
 local session = {
-    Destroy = unload,
-    Settings = S
+    Settings = S,
+    Destroy = unload
 }
 
 environment.VioletSession = session
