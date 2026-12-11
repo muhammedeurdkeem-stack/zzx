@@ -3,11 +3,8 @@ local Combat = {}
 function Combat.Start(S, ESP)
     local RunService = game:GetService("RunService")
     local UIS = game:GetService("UserInputService")
-    local GuiService = game:GetService("GuiService")
     local Workspace = game:GetService("Workspace")
-    local Players = game:GetService("Players")
 
-    local player = Players.LocalPlayer
     local connections = {}
     local originals = setmetatable({}, {__mode = "k"})
 
@@ -15,6 +12,28 @@ function Combat.Start(S, ESP)
     local aiming = false
     local target
     local remainder = Vector2.zero
+
+    local aliases = {
+        Head = {
+            "head", "headpart", "skull",
+            "neck", "uppertorso", "torso", "body"
+        },
+
+        UpperTorso = {
+            "uppertorso", "chest", "torso",
+            "upperbody", "body", "spine"
+        },
+
+        LowerTorso = {
+            "lowertorso", "pelvis", "hips",
+            "lowerbody", "torso", "body"
+        },
+
+        Root = {
+            "humanoidrootpart", "root",
+            "rootpart", "pelvis", "body"
+        }
+    }
 
     local function connect(signal, callback)
         local connection = signal:Connect(callback)
@@ -25,11 +44,9 @@ function Combat.Start(S, ESP)
     local function destroyDrawing(object)
         if not object then return end
 
-        local ok = pcall(function()
+        if not pcall(function()
             object:Destroy()
-        end)
-
-        if not ok then
+        end) then
             pcall(function()
                 object:Remove()
             end)
@@ -86,9 +103,7 @@ function Combat.Start(S, ESP)
             return true
         end
 
-        if type(getgc) ~= "function" then
-            return false
-        end
+        if type(getgc) ~= "function" then return false end
 
         local ok, objects = pcall(getgc, true)
 
@@ -119,24 +134,12 @@ function Combat.Start(S, ESP)
         return modified
     end
 
-    local function valid(model, data)
-        return model ~= player.Character
-            and model:IsDescendantOf(Workspace)
-            and data.humanoid.Parent == model
-            and data.humanoid.Health > 0
-            and not data.isNPC
-            and data.root ~= nil
-            and data.root.Parent ~= nil
-    end
-
     local function aimOrigin(camera)
         if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
             return camera.ViewportSize * 0.5
         end
 
-        local inset = GuiService:GetGuiInset()
-
-        return UIS:GetMouseLocation() - inset
+        return UIS:GetMouseLocation()
     end
 
     local function updateFOV(origin)
@@ -160,47 +163,68 @@ function Combat.Start(S, ESP)
         circle.Visible = true
     end
 
-    local function getAimPart(data)
-        if S.AimPart == "Root" then
+    local function getAimPart(model, data)
+        local function usable(part)
+            return part
+                and part:IsA("BasePart")
+                and part:IsDescendantOf(model)
+        end
+
+        if S.AimPart == "Root" and usable(data.root) then
             return data.root
         end
 
-        return data.parts[S.AimPart]
-            or data.parts.Torso
-            or data.parts.Head
-            or data.root
+        local exact = data.parts[S.AimPart]
+
+        if usable(exact) then
+            return exact
+        end
+
+        local options = aliases[S.AimPart] or aliases.Root
+
+        for _, name in ipairs(options) do
+            local part = data.lowerParts[name]
+
+            if usable(part) then
+                return part
+            end
+        end
+
+        if usable(data.root) then
+            return data.root
+        end
+
+        for _, part in ipairs(data.body) do
+            if usable(part) then
+                return part
+            end
+        end
+
+        return nil
     end
 
     local function candidate(camera, model, data, origin)
-        if not valid(model, data) then
+        if not ESP.CanTarget(model, data) then
             return nil
         end
 
-        local part = getAimPart(data)
+        local part = getAimPart(model, data)
 
-        if not part or not part.Parent then
-            return nil
-        end
+        if not part then return nil end
 
-        local offset =
-            part.Position - camera.CFrame.Position
+        local offset = part.Position - camera.CFrame.Position
 
         if offset:Dot(offset) > S.Distance * S.Distance then
             return nil
         end
 
-        local projected, visible =
-            camera:WorldToViewportPoint(part.Position)
+        local p, visible = camera:WorldToViewportPoint(part.Position)
 
-        if not visible or projected.Z <= 0.1 then
+        if not visible or p.Z <= 0.1 then
             return nil
         end
 
-        local screen = Vector2.new(
-            projected.X,
-            projected.Y
-        )
-
+        local screen = Vector2.new(p.X, p.Y)
         local delta = screen - origin
         local distance = delta:Dot(delta)
 
@@ -234,7 +258,7 @@ function Combat.Start(S, ESP)
         end
 
         if not point then
-            target = nil
+            resetAim()
 
             local best = math.huge
 
@@ -254,24 +278,19 @@ function Combat.Start(S, ESP)
             end
         end
 
-        if not point then
-            remainder = Vector2.zero
-            return
-        end
+        if not point then return end
 
         local smoothing = S.MouseSmoothing / 100
         local speed = S.AimSensitivity / 100
         local response = 3 + (1 - smoothing) * 45
 
         local alpha = math.clamp(
-            (1 - math.exp(
-                -response * math.min(dt, 0.1)
-            )) * speed,
+            (1 - math.exp(-response * math.min(dt, 0.1)))
+                * speed,
             0, 1
         )
 
-        local movement =
-            (point - origin) * alpha + remainder
+        local movement = (point - origin) * alpha + remainder
 
         local x = math.round(movement.X)
         local y = math.round(movement.Y)
@@ -284,21 +303,15 @@ function Combat.Start(S, ESP)
     end
 
     connect(UIS.InputBegan, function(input, processed)
-        if processed or S.MenuOpen then
-            return
-        end
+        if processed or S.MenuOpen then return end
 
-        if input.UserInputType
-            == Enum.UserInputType.MouseButton2 then
-
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
             aiming = true
         end
     end)
 
     connect(UIS.InputEnded, function(input)
-        if input.UserInputType
-            == Enum.UserInputType.MouseButton2 then
-
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
             aiming = false
             resetAim()
         end
@@ -306,13 +319,11 @@ function Combat.Start(S, ESP)
 
     connect(UIS.WindowFocusReleased, function()
         aiming = false
-
         resetAim()
         hideFOV()
     end)
 
-    local renderName =
-        "VioletCombat_" .. tostring(os.clock())
+    local renderName = "VioletCombat_" .. tostring(os.clock())
 
     RunService:BindToRenderStep(
         renderName,
