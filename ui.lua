@@ -5,6 +5,8 @@ function UI.Start(S, getCount, onUnload)
     local RunService = game:GetService("RunService")
     local UIS = game:GetService("UserInputService")
     local Workspace = game:GetService("Workspace")
+    local TweenService = game:GetService("TweenService")
+    local HttpService = game:GetService("HttpService")
     local player = Players.LocalPlayer
     local connections = {}
     local alive = true
@@ -13,6 +15,63 @@ function UI.Start(S, getCount, onUnload)
         connections[#connections + 1] = connection
         return connection
     end
+
+    local configPath = "violet_settings.json"
+    local canSave = type(writefile) == "function" and type(readfile) == "function"
+    local saveAt, saveState, saveLabel
+    local boolKeys = {"Enabled", "Box2D", "Box3D", "Skeleton", "ShowCount"}
+    local numberKeys = {Distance = {100, 3000, 50}, Thickness = {1, 4, 1}, Padding = {0, 12, 1}}
+    local function validNumber(n)
+        return type(n) == "number" and n == n and math.abs(n) < math.huge
+    end
+    local function normalize(n, limits)
+        local lo, hi, step = limits[1], limits[2], limits[3]
+        return math.clamp(lo + math.floor((math.clamp(n, lo, hi) - lo) / step + 0.5) * step, lo, hi)
+    end
+    local function setSaveState(value)
+        saveState = value
+        if saveLabel then saveLabel.Text = value end
+    end
+    local function loadSettings()
+        if not canSave then setSaveState("Session only"); return end
+        local ok, result = pcall(function()
+            return HttpService:JSONDecode(readfile(configPath))
+        end)
+        if not ok or type(result) ~= "table" or result.Version ~= 1 then
+            setSaveState("Not saved yet")
+            return
+        end
+        for _, key in ipairs(boolKeys) do
+            if type(result[key]) == "boolean" then S[key] = result[key] end
+        end
+        for key, limits in pairs(numberKeys) do
+            if validNumber(result[key]) then S[key] = normalize(result[key], limits) end
+        end
+        local rgb = result.Color
+        if type(rgb) == "table" and validNumber(rgb[1]) and validNumber(rgb[2]) and validNumber(rgb[3]) then
+            S.Color = Color3.fromRGB(math.clamp(rgb[1], 0, 255), math.clamp(rgb[2], 0, 255), math.clamp(rgb[3], 0, 255))
+        end
+        setSaveState("Saved")
+    end
+    local function scheduleSave()
+        if not canSave then return end
+        saveAt = os.clock() + 0.4
+        setSaveState("Saving…")
+    end
+    local function saveSettings()
+        if not canSave or not saveAt then return end
+        saveAt = nil
+        local ok = pcall(function()
+            local data = {Version = 1}
+            for _, key in ipairs(boolKeys) do data[key] = S[key] == true end
+            for key, limits in pairs(numberKeys) do data[key] = normalize(tonumber(S[key]) or limits[1], limits) end
+            local color = S.Color or Color3.new(1, 1, 1)
+            data.Color = {math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255)}
+            writefile(configPath, HttpService:JSONEncode(data))
+        end)
+        setSaveState(ok and "Saved" or "Save failed")
+    end
+    loadSettings()
 
     local C = {
         bg = Color3.fromRGB(15, 15, 18),
@@ -24,9 +83,20 @@ function UI.Start(S, getCount, onUnload)
         muted = Color3.fromRGB(145, 145, 156),
         accent = Color3.fromRGB(163, 92, 232),
         white = Color3.fromRGB(250, 250, 252),
-        off = Color3.fromRGB(52, 52, 61)
+        off = Color3.fromRGB(52, 52, 61),
+        hover = Color3.fromRGB(42, 39, 49),
+        selected = Color3.fromRGB(37, 29, 48)
     }
     local W, H = 740, 344
+    local tweens = {}
+    local function animate(object, channel, properties, duration)
+        local slots = tweens[object]
+        if not slots then slots = {}; tweens[object] = slots end
+        if slots[channel] then slots[channel]:Cancel() end
+        local tween = TweenService:Create(object, TweenInfo.new(duration or 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+        slots[channel] = tween
+        tween:Play()
+    end
     local function make(class, parent, props)
         local object = Instance.new(class)
         for key, value in pairs(props) do object[key] = value end
@@ -56,7 +126,7 @@ function UI.Start(S, getCount, onUnload)
             TextTruncate = Enum.TextTruncate.AtEnd, Active = false
         })
     end
-    local function button(parent, value, x, y, w, h, color)
+    local function button(parent, value, x, y, w, h, color, customHover)
         local b = make("TextButton", parent, {
             Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
             BackgroundColor3 = color or C.row, BorderSizePixel = 0,
@@ -64,6 +134,19 @@ function UI.Start(S, getCount, onUnload)
             Font = Enum.Font.GothamMedium, TextSize = 12
         })
         round(b, 6)
+        if not customHover then
+            local base = color or C.row
+            local hover = base:Lerp(C.white, 0.08)
+            local pressed = base:Lerp(C.accent, 0.25)
+            local over, down = false, false
+            local function refresh()
+                animate(b, "background", {BackgroundColor3 = down and pressed or over and hover or base}, 0.14)
+            end
+            connect(b.MouseEnter, function() over = true; refresh() end)
+            connect(b.MouseLeave, function() over = false; down = false; refresh() end)
+            connect(b.MouseButton1Down, function() down = true; refresh() end)
+            connect(b.MouseButton1Up, function() down = false; refresh() end)
+        end
         return b
     end
     local gui = make("ScreenGui", nil, {
@@ -81,11 +164,12 @@ function UI.Start(S, getCount, onUnload)
     local scale = make("UIScale", main, {Scale = 1})
     local side = frame(main, 8, 8, 132, H - 16, C.sidebar, 8)
     text(side, "violet", 14, 12, 104, 30, 19, C.text, Enum.Font.GothamBold)
-    local header = text(main, "Visual", 156, 10, 500, 36, 16, C.text, Enum.Font.GothamBold)
+    local header = text(main, "Combat", 156, 10, 500, 36, 16, C.text, Enum.Font.GothamBold)
     local close = button(main, "×", W - 44, 14, 28, 28, C.row)
     close.TextSize = 20
     close.TextColor3 = C.muted
     local pages, tabs = {}, {}
+    local currentTab
     local activeSlider, drag
     local function cancelInput()
         activeSlider = nil
@@ -93,35 +177,53 @@ function UI.Start(S, getCount, onUnload)
     end
     local function hide()
         cancelInput()
+        saveSettings()
         gui.Enabled = false
     end
     connect(close.Activated, hide)
     local function page(name, index)
         local p = frame(main, 156, 54, 568, 274, C.bg)
         p.BackgroundTransparency = 1
-        local b = button(side, "", 8, 56 + (index - 1) * 42, 116, 36, C.sidebar)
+        local b = button(side, "", 8, 56 + (index - 1) * 42, 116, 36, C.sidebar, true)
         local marker = frame(b, 4, 8, 3, 20, C.accent, 2)
         local label = text(b, name, 16, 0, 94, 36, 12, C.muted)
+        marker.BackgroundTransparency = 1
+        p.Visible = false
         pages[name] = p
-        tabs[name] = {button = b, marker = marker, label = label}
+        tabs[name] = {button = b, marker = marker, label = label, hovered = false}
         return p
     end
+    local function refreshTab(name)
+        local t = tabs[name]
+        local selected = currentTab == name
+        animate(t.button, "background", {BackgroundColor3 = selected and C.selected or t.hovered and C.hover or C.sidebar})
+        animate(t.marker, "marker", {BackgroundTransparency = selected and 0 or 1})
+        animate(t.label, "label", {TextColor3 = (selected or t.hovered) and C.text or C.muted})
+    end
     local function selectTab(name)
+        if currentTab == name then return end
         cancelInput()
+        currentTab = name
         for key, p in pairs(pages) do
             local selected = key == name
-            local t = tabs[key]
             p.Visible = selected
-            t.marker.Visible = selected
-            t.button.BackgroundColor3 = selected and C.row or C.sidebar
-            t.label.TextColor3 = selected and C.text or C.muted
+            if selected then
+                p.Position = UDim2.fromOffset(164, 54)
+                animate(p, "position", {Position = UDim2.fromOffset(156, 54)}, 0.18)
+            end
+            refreshTab(key)
         end
         header.Text = name
     end
-    local visual, combat, misc = page("Visual", 1), page("Combat", 2), page("Misc", 3)
+    local combat = page("Combat", 1)
+    local visual = page("Visual", 2)
+    local world = page("World", 3)
+    local misc = page("Misc", 4)
     for name, t in pairs(tabs) do
-        local tabName = name
-        connect(t.button.Activated, function() selectTab(tabName) end)
+        local tabName, tab = name, t
+        connect(tab.button.Activated, function() selectTab(tabName) end)
+        connect(tab.button.MouseEnter, function() tab.hovered = true; refreshTab(tabName) end)
+        connect(tab.button.MouseLeave, function() tab.hovered = false; refreshTab(tabName) end)
     end
     local status = text(side, "0 tracked", 14, H - 68, 104, 18, 11, C.muted)
     local keyName = S.MenuKey and S.MenuKey.Name or "RightShift"
@@ -137,15 +239,23 @@ function UI.Start(S, getCount, onUnload)
         text(b, label, 4, 0, w - 80, 33, 12, C.text)
         local track = frame(b, w - 62, 7, 36, 19, C.off, 10)
         local knob = frame(track, 3, 3, 13, 13, C.white, 7)
-        local function refresh()
-            track.BackgroundColor3 = S[key] and C.accent or C.off
-            knob.Position = UDim2.fromOffset(S[key] and 20 or 3, 3)
+        local function refresh(animated)
+            local color = S[key] and C.accent or C.off
+            local position = UDim2.fromOffset(S[key] and 20 or 3, 3)
+            if animated then
+                animate(track, "background", {BackgroundColor3 = color})
+                animate(knob, "position", {Position = position})
+            else
+                track.BackgroundColor3 = color
+                knob.Position = position
+            end
         end
         connect(b.Activated, function()
             S[key] = not S[key]
-            refresh()
+            refresh(true)
+            scheduleSave()
         end)
-        refresh()
+        refresh(false)
     end
     local function isPointer(input)
         return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
@@ -176,8 +286,12 @@ function UI.Start(S, getCount, onUnload)
         end
         local function set(x)
             local a = math.clamp((x - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1)
-            S[key] = math.clamp(min + math.floor((max - min) * a / step + 0.5) * step, min, max)
-            refresh()
+            local n = math.clamp(min + math.floor((max - min) * a / step + 0.5) * step, min, max)
+            if S[key] ~= n then
+                S[key] = n
+                refresh()
+                scheduleSave()
+            end
         end
         connect(hit.InputBegan, function(input)
             if not isPointer(input) then return end
@@ -211,16 +325,20 @@ function UI.Start(S, getCount, onUnload)
         connect(b.Activated, function()
             S.Color = color
             for j, s in ipairs(swatches) do s.Enabled = j == i end
+            scheduleSave()
         end)
     end
     local c1 = panel(combat, "Combat", 0, 0, 568, 80)
     text(c1, "No modules", 12, 35, 544, 24, 12, C.muted)
+    local w1 = panel(world, "World", 0, 0, 568, 80)
+    text(w1, "No modules", 12, 35, 544, 24, 12, C.muted)
     local m1 = panel(misc, "Interface", 0, 0, 278, 122)
     toggle(m1, "Target count", "ShowCount", 32, 278)
     local hideButton = button(m1, "Hide menu", 12, 77, 254, 32, C.row)
     connect(hideButton.Activated, hide)
     local m2 = panel(misc, "Session", 290, 0, 278, 122)
-    local unload = button(m2, "Unload", 12, 42, 254, 36, C.row)
+    saveLabel = text(m2, saveState or "Session only", 12, 30, 254, 22, 11, C.muted)
+    local unload = button(m2, "Unload", 12, 70, 254, 36, C.row)
     unload.TextColor3 = Color3.fromRGB(255, 145, 155)
     local dragArea = make("TextButton", main, {
         Position = UDim2.fromOffset(148, 6), Size = UDim2.fromOffset(W - 200, 42),
@@ -272,21 +390,30 @@ function UI.Start(S, getCount, onUnload)
     connect(UIS.InputBegan, function(input, processed)
         if not processed and input.KeyCode == S.MenuKey then
             cancelInput()
-            gui.Enabled = not gui.Enabled
-            if gui.Enabled then resize() end
+            if gui.Enabled then
+                hide()
+            else
+                gui.Enabled = true
+                resize()
+            end
         end
     end)
     connect(gui:GetPropertyChangedSignal("AbsoluteSize"), resize)
     local function cleanup()
         if not alive then return end
         alive = false
+        saveSettings()
         cancelInput()
+        for _, slots in pairs(tweens) do
+            for _, tween in pairs(slots) do tween:Cancel() end
+        end
+        table.clear(tweens)
         for _, connection in ipairs(connections) do connection:Disconnect() end
         table.clear(connections)
         gui:Destroy()
     end
     connect(unload.Activated, onUnload)
-    selectTab("Visual")
+    selectTab("Combat")
     resize()
     local elapsed = 0
     local function updateCount()
@@ -298,6 +425,7 @@ function UI.Start(S, getCount, onUnload)
     end
     updateCount()
     connect(RunService.Heartbeat, function(dt)
+        if saveAt and os.clock() >= saveAt then saveSettings() end
         elapsed += dt
         if elapsed < 0.25 then return end
         elapsed = 0
