@@ -31,7 +31,7 @@ function ESP.Start(S)
         local a = table.create(n)
         for i=1,n do
             local l = Drawing.new("Line")
-            l.Visible = false; l.Color = S.Color; l.Thickness = S.Thickness; l.Transparency = 1
+            l.Visible = false; l.Color = S.Color; l.Thickness = 1; l.Transparency = 1
             a[i] = l
         end
         return a
@@ -40,6 +40,7 @@ function ESP.Start(S)
         if a then for _,l in ipairs(a) do l.Visible = false end end
     end
     local function hideAll(d)
+        if d.highlight then d.highlight:Destroy(); d.highlight = nil end
         if not d.hidden then hide(d.b2); hide(d.b3); hide(d.sk); d.hidden = true end
     end
     local function destroy(a)
@@ -51,6 +52,7 @@ function ESP.Start(S)
         cache[model] = nil; tracked -= 1
         for _,c in ipairs(d.events) do c:Disconnect() end
         destroy(d.b2); destroy(d.b3); destroy(d.sk)
+        if d.highlight then d.highlight:Destroy(); d.highlight = nil end
     end
     local function register(h)
         local model = h.Parent
@@ -85,10 +87,10 @@ function ESP.Start(S)
             or (a.X > viewport.X and b.X > viewport.X) or (a.Y > viewport.Y and b.Y > viewport.Y) then
             l.Visible = false; return
         end
-        l.From = a; l.To = b; l.Color = S.Color; l.Thickness = S.Thickness; l.Visible = true
+        l.From = a; l.To = b; l.Color = S.Color; l.Thickness = 1; l.Visible = true
     end
-    -- Compute bounds only from actual named body parts, never gear or root helpers.
-    -- 2D: project actual body-part corners. 3D: fit a root-oriented box to those corners.
+
+
     local function bounds(cam,d,root)
         local basis = root.CFrame
         local lx,ly,lz = math.huge,math.huge,math.huge
@@ -124,7 +126,7 @@ function ESP.Start(S)
         if not found then hide(d.b2); hide(d.b3); return end
         if S.Box2D and not near and x1 >= 0 and y1 >= 0 and x0 <= view.X and y0 <= view.Y then
             d.b2 = d.b2 or newLines(4)
-            local pad = S.Padding
+            local pad = 3
             local a,b = Vector2.new(x0-pad,y0-pad),Vector2.new(x1+pad,y0-pad)
             local c,e = Vector2.new(x1+pad,y1+pad),Vector2.new(x0-pad,y1+pad)
             line(d.b2[1],a,b,view); line(d.b2[2],b,c,view); line(d.b2[3],c,e,view); line(d.b2[4],e,a,view)
@@ -155,6 +157,25 @@ function ESP.Start(S)
         end
     end
 
+    local function updateChams(model,d)
+        if not S.Chams then
+            if d.highlight then d.highlight:Destroy(); d.highlight = nil end
+            return
+        end
+        if not d.highlight or not d.highlight.Parent then
+            local h = Instance.new("Highlight")
+            h.Name = "VioletOutline"
+            h.Adornee = model
+            h.FillTransparency = 1
+            h.OutlineTransparency = 0
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            h.OutlineColor = S.ChamsColor
+            h.Parent = model
+            d.highlight = h
+        elseif d.highlight.OutlineColor ~= S.ChamsColor then
+            d.highlight.OutlineColor = S.ChamsColor
+        end
+    end
     connect(RunService.RenderStepped,function()
         local cam=Workspace.CurrentCamera
         if not cam then for _,d in pairs(cache) do hideAll(d) end; return end
@@ -162,16 +183,16 @@ function ESP.Start(S)
         local cp=cam.CFrame.Position
         for model,d in pairs(cache) do
             if d.h.Parent~=model or not model:IsDescendantOf(Workspace) then remove(model)
-            elseif not S.Enabled or not (S.Box2D or S.Box3D or S.Skeleton) or model==player.Character or d.h.Health<=0 then hideAll(d)
+            elseif not S.Enabled or not (S.Box2D or S.Box3D or S.Skeleton or S.Chams) or model==player.Character or d.h.Health<=0 then hideAll(d)
             else
                 local root=d.parts.HumanoidRootPart or d.parts.Root or d.parts.UpperTorso or d.parts.Torso or d.parts.Head
                 if not root or (root.Position-cp).Magnitude>S.Distance then hideAll(d)
                 else
-                    -- Broad screen cull with a margin; close targets still get exact projected bounds.
+
                     local p=cam:WorldToViewportPoint(root.Position)
                     local margin=math.max(120,view.Y*0.2)
                     if p.Z<=0.1 or p.X < -margin or p.Y < -margin or p.X > view.X+margin or p.Y > view.Y+margin then hideAll(d)
-                    else d.hidden=false; updateBoxes(cam,d,root,view); updateSkeleton(cam,d,view) end
+                    else d.hidden=false; updateBoxes(cam,d,root,view); updateSkeleton(cam,d,view); updateChams(model,d) end
                 end
             end
         end
