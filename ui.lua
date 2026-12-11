@@ -179,9 +179,7 @@ function UI.Start(S, Change, Unload, Save)
         Visible = false
     })
 
-    local shell = frame(
-        main, 0, 0, W, H, C.BG, 10
-    )
+    local shell = frame(main, 0, 0, W, H, C.BG, 10)
 
     shell.ClipsDescendants = true
 
@@ -224,11 +222,13 @@ function UI.Start(S, Change, Unload, Save)
 
         position = Vector2.new(
             math.clamp(
-                p.X, 0,
+                p.X,
+                0,
                 math.max(0, view.X - size.X)
             ),
             math.clamp(
-                p.Y, 0,
+                p.Y,
+                0,
                 math.max(0, view.Y - size.Y)
             )
         )
@@ -247,6 +247,7 @@ function UI.Start(S, Change, Unload, Save)
         end
 
         scale.Scale = actualScale
+
         setPosition(position)
 
         if save then
@@ -269,11 +270,11 @@ function UI.Start(S, Change, Unload, Save)
         local camera = workspace.CurrentCamera
 
         if camera then
-            cameraConnection = camera:GetPropertyChangedSignal(
-                "ViewportSize"
-            ):Connect(function()
-                applyScale(S.MenuScale or 1, false)
-            end)
+            cameraConnection =
+                camera:GetPropertyChangedSignal("ViewportSize")
+                :Connect(function()
+                    applyScale(S.MenuScale or 1, false)
+                end)
         end
 
         applyScale(S.MenuScale or 1, false)
@@ -415,7 +416,6 @@ function UI.Start(S, Change, Unload, Save)
 
             if kind ~= Enum.UserInputType.MouseButton1
                 and kind ~= Enum.UserInputType.Touch then
-
                 return
             end
 
@@ -539,6 +539,7 @@ function UI.Start(S, Change, Unload, Save)
 
         for key, p in pairs(pages) do
             local selected = key == name
+
             p.Visible = selected
 
             local tab = tabs[key]
@@ -766,12 +767,15 @@ function UI.Start(S, Change, Unload, Save)
 
             local ratio = math.clamp(
                 (value - minimum)
-                    / (maximum - minimum),
+                / (maximum - minimum),
                 0, 1
             )
 
             fill.Size = UDim2.fromScale(ratio, 1)
-            knob.Position = UDim2.fromScale(ratio, 0.5)
+
+            knob.Position =
+                UDim2.fromScale(ratio, 0.5)
+
             valueText.Text = tostring(value)
         end
 
@@ -783,7 +787,7 @@ function UI.Start(S, Change, Unload, Save)
 
                 local ratio = math.clamp(
                     (current.X - track.AbsolutePosition.X)
-                        / width,
+                    / width,
                     0, 1
                 )
 
@@ -910,6 +914,7 @@ function UI.Start(S, Change, Unload, Save)
             token += 1
 
             local current = token
+
             expanded = false
 
             rotate(false)
@@ -1014,6 +1019,7 @@ function UI.Start(S, Change, Unload, Save)
                 end
 
                 Change(key, option)
+
                 refresh()
                 closeDropdown()
             end)
@@ -1091,7 +1097,6 @@ function UI.Start(S, Change, Unload, Save)
         {"3D box", "Box3D"},
         {"Skeleton", "Skeleton"},
         {"NPC ESP", "NPCESP"},
-        {"Self ESP", "SelfESP"},
         {"Distance ESP", "DistanceESP"}
     }
 
@@ -1118,7 +1123,10 @@ function UI.Start(S, Change, Unload, Save)
         12, 104, 237, 37
     )
 
-    text(colorButton, "ESP color", 10, 0, 175, 37)
+    text(
+        colorButton, "ESP color",
+        10, 0, 175, 37
+    )
 
     local swatch = frame(
         colorButton,
@@ -1251,7 +1259,8 @@ function UI.Start(S, Change, Unload, Save)
             Color3.fromHSV(hue, 1, 1)
 
         cursor.Position = UDim2.fromScale(
-            saturation, 1 - brightness
+            saturation,
+            1 - brightness
         )
 
         hueCursor.Position =
@@ -1260,9 +1269,8 @@ function UI.Start(S, Change, Unload, Save)
         preview.BackgroundColor3 = color
         swatch.BackgroundColor3 = color
 
-        hex.Text = "#" .. string.upper(
-            color:ToHex()
-        )
+        hex.Text =
+            "#" .. string.upper(color:ToHex())
 
         if apply then
             Change("Color", color)
@@ -1288,13 +1296,13 @@ function UI.Start(S, Change, Unload, Save)
 
             saturation = math.clamp(
                 (current.X - sv.AbsolutePosition.X)
-                    / size.X,
+                / size.X,
                 0, 1
             )
 
             brightness = 1 - math.clamp(
                 (current.Y - sv.AbsolutePosition.Y)
-                    / size.Y,
+                / size.Y,
                 0, 1
             )
 
@@ -1310,7 +1318,7 @@ function UI.Start(S, Change, Unload, Save)
 
             hue = math.clamp(
                 (current.Y - hueBar.AbsolutePosition.Y)
-                    / height,
+                / height,
                 0, 1
             )
 
@@ -1343,6 +1351,7 @@ function UI.Start(S, Change, Unload, Save)
 
     connect(colorButton.Activated, function()
         closeDropdown()
+
         pointer = nil
 
         hue, saturation, brightness =
@@ -1356,13 +1365,11 @@ function UI.Start(S, Change, Unload, Save)
     connect(done.Activated, closePicker)
 
     local miscPanel = panel(
-        misc, "Weapon",
-        0, 0, PW, PH
+        misc, "Weapon", 0, 0, PW, PH
     )
 
     toggle(
-        miscPanel,
-        "No recoil", "NoRecoil",
+        miscPanel, "No recoil", "NoRecoil",
         8, 35, 250
     )
 
@@ -1371,12 +1378,14 @@ function UI.Start(S, Change, Unload, Save)
 
         local mouseMove =
             input.UserInputType
-                == Enum.UserInputType.MouseMovement
+            == Enum.UserInputType.MouseMovement
 
         if input == pointer.Input
-            or (mouseMove
+            or (
+                mouseMove
                 and pointer.Input.UserInputType
-                    == Enum.UserInputType.MouseButton1) then
+                == Enum.UserInputType.MouseButton1
+            ) then
 
             pointer.Update(point(input))
         end
@@ -1386,7 +1395,7 @@ function UI.Start(S, Change, Unload, Save)
         if pointer and (
             input == pointer.Input
             or input.UserInputType
-                == Enum.UserInputType.MouseButton1
+            == Enum.UserInputType.MouseButton1
         ) then
             pointer = nil
         end
