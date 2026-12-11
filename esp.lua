@@ -14,26 +14,43 @@ function ESP.Start(S)
 
     local cache = {}
     local connections = {}
-    local tracked = 0
     local alive = true
+
     local aiming = false
     local target
     local remainder = Vector2.zero
 
-    local names = {
+    local bodyNames = {
         "Head",
-        "UpperTorso", "LowerTorso",
-        "LeftUpperArm", "LeftLowerArm", "LeftHand",
-        "RightUpperArm", "RightLowerArm", "RightHand",
-        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-        "RightUpperLeg", "RightLowerLeg", "RightFoot",
-        "Torso", "Left Arm", "Right Arm",
-        "Left Leg", "Right Leg"
+        "UpperTorso",
+        "LowerTorso",
+
+        "LeftUpperArm",
+        "LeftLowerArm",
+        "LeftHand",
+
+        "RightUpperArm",
+        "RightLowerArm",
+        "RightHand",
+
+        "LeftUpperLeg",
+        "LeftLowerLeg",
+        "LeftFoot",
+
+        "RightUpperLeg",
+        "RightLowerLeg",
+        "RightFoot",
+
+        "Torso",
+        "Left Arm",
+        "Right Arm",
+        "Left Leg",
+        "Right Leg"
     }
 
     local allowed = {}
 
-    for _, name in ipairs(names) do
+    for _, name in ipairs(bodyNames) do
         allowed[name] = true
     end
 
@@ -89,11 +106,9 @@ function ESP.Start(S)
         {3, 7}, {4, 8}
     }
 
-    local function connect(signal, fn)
-        local connection = signal:Connect(fn)
-
+    local function connect(signal, callback)
+        local connection = signal:Connect(callback)
         connections[#connections + 1] = connection
-
         return connection
     end
 
@@ -101,14 +116,14 @@ function ESP.Start(S)
         local lines = table.create(amount)
 
         for i = 1, amount do
-            local line = Drawing.new("Line")
+            local drawing = Drawing.new("Line")
 
-            line.Visible = false
-            line.Thickness = 1
-            line.Transparency = 1
-            line.Color = S.Color
+            drawing.Visible = false
+            drawing.Thickness = 1
+            drawing.Transparency = 1
+            drawing.Color = S.Color
 
-            lines[i] = line
+            lines[i] = drawing
         end
 
         return lines
@@ -117,9 +132,9 @@ function ESP.Start(S)
     local function hide(lines)
         if not lines then return end
 
-        for _, line in ipairs(lines) do
-            if line.Visible then
-                line.Visible = false
+        for _, drawing in ipairs(lines) do
+            if drawing.Visible then
+                drawing.Visible = false
             end
         end
     end
@@ -127,14 +142,14 @@ function ESP.Start(S)
     local function destroyLines(lines)
         if not lines then return end
 
-        for _, line in ipairs(lines) do
+        for _, drawing in ipairs(lines) do
             local ok = pcall(function()
-                line:Destroy()
+                drawing:Destroy()
             end)
 
             if not ok then
                 pcall(function()
-                    line:Remove()
+                    drawing:Remove()
                 end)
             end
         end
@@ -143,23 +158,19 @@ function ESP.Start(S)
     local function hideAll(data)
         if data.hidden then return end
 
-        hide(data.b2)
-        hide(data.b3)
-        hide(data.sk)
-
-        if data.highlight then
-            data.highlight.Enabled = false
-        end
+        hide(data.box2D)
+        hide(data.box3D)
+        hide(data.skeleton)
 
         data.hidden = true
     end
 
     local function remove(model)
         local data = cache[model]
+
         if not data then return end
 
         cache[model] = nil
-        tracked -= 1
 
         if target == model then
             target = nil
@@ -169,13 +180,9 @@ function ESP.Start(S)
             connection:Disconnect()
         end
 
-        destroyLines(data.b2)
-        destroyLines(data.b3)
-        destroyLines(data.sk)
-
-        if data.highlight then
-            data.highlight:Destroy()
-        end
+        destroyLines(data.box2D)
+        destroyLines(data.box3D)
+        destroyLines(data.skeleton)
     end
 
     local function isBodyPart(object, model)
@@ -200,14 +207,13 @@ function ESP.Start(S)
 
     local function refreshRig(model, data)
         table.clear(data.parts)
+        table.clear(data.body)
 
         data.isNPC = false
 
         for _, object in ipairs(model:GetDescendants()) do
             if object:IsA("MeshPart")
-                and string.sub(
-                    string.upper(object.Name), 1, 2
-                ) == "AI" then
+                and object.Name:sub(1, 2):upper() == "AI" then
 
                 data.isNPC = true
             end
@@ -229,6 +235,25 @@ function ESP.Start(S)
                 end
             end
         end
+
+        for _, name in ipairs(bodyNames) do
+            local part = data.parts[name]
+
+            if part then
+                data.body[#data.body + 1] = part
+            end
+        end
+
+        data.bones =
+            data.parts.UpperTorso and bones15 or bones6
+
+        data.root =
+            data.parts.HumanoidRootPart
+            or data.parts.Root
+            or data.parts.LowerTorso
+            or data.parts.UpperTorso
+            or data.parts.Torso
+            or data.parts.Head
     end
 
     local function register(humanoid)
@@ -236,24 +261,25 @@ function ESP.Start(S)
 
         if not model
             or not model:IsA("Model")
-            or cache[model]
-            or model == player.Character then
+            or model == player.Character
+            or cache[model] then
 
             return
         end
 
         local data = {
-            h = humanoid,
+            humanoid = humanoid,
             parts = {},
+            body = {},
             events = {},
-            points = table.create(8),
+            corners = table.create(8),
+            projected = {},
             hidden = true,
             isNPC = false,
             pending = false
         }
 
         cache[model] = data
-        tracked += 1
 
         refreshRig(model, data)
 
@@ -296,8 +322,9 @@ function ESP.Start(S)
             remove(object)
         elseif object:IsA("Humanoid") then
             local model = object.Parent
+            local data = cache[model]
 
-            if cache[model] and cache[model].h == object then
+            if data and data.humanoid == object then
                 remove(model)
             end
         end
@@ -309,119 +336,125 @@ function ESP.Start(S)
         end
     end
 
-    local function getRoot(data)
-        return data.parts.HumanoidRootPart
-            or data.parts.Root
-            or data.parts.LowerTorso
-            or data.parts.UpperTorso
-            or data.parts.Torso
-            or data.parts.Head
-    end
-
-    local function getAimPart(data)
-        if S.AimPart == "Root" then
-            return getRoot(data)
-        end
-
-        return data.parts[S.AimPart]
-            or data.parts.Torso
-            or data.parts.Head
-            or getRoot(data)
-    end
-
     local function valid(model, data)
         return model ~= player.Character
-            and data.h.Parent == model
-            and data.h.Health > 0
-            and model:IsDescendantOf(Workspace)
+            and data.humanoid.Parent == model
+            and data.humanoid.Health > 0
+            and data.root ~= nil
+            and data.root.Parent ~= nil
     end
 
     local function project(camera, position)
-        local point = camera:WorldToViewportPoint(position)
+        local p = camera:WorldToViewportPoint(position)
 
-        if point.Z <= 0.1 then
+        if p.Z <= 0.1 then
             return nil
         end
 
-        return Vector2.new(point.X, point.Y)
+        return Vector2.new(p.X, p.Y)
     end
 
-    local function line(object, a, b, view)
+    local function drawLine(drawing, a, b, view)
         if not a or not b
             or (a.X < 0 and b.X < 0)
             or (a.Y < 0 and b.Y < 0)
             or (a.X > view.X and b.X > view.X)
             or (a.Y > view.Y and b.Y > view.Y) then
 
-            object.Visible = false
+            drawing.Visible = false
             return
         end
 
-        object.From = a
-        object.To = b
+        drawing.From = a
+        drawing.To = b
 
-        if object.Color ~= S.Color then
-            object.Color = S.Color
+        if drawing.Color ~= S.Color then
+            drawing.Color = S.Color
         end
 
-        object.Visible = true
+        drawing.Visible = true
     end
 
-    local function updateBoxes(camera, data, root, view)
+    local function updateBoxes(camera, data, view)
         if not S.Box2D and not S.Box3D then
-            hide(data.b2)
-            hide(data.b3)
+            hide(data.box2D)
+            hide(data.box3D)
             return
         end
 
-        local basis = root.CFrame
+        local basis = data.root.CFrame
 
-        local lx, ly, lz =
+        local minX, minY =
+            math.huge, math.huge
+
+        local maxX, maxY =
+            -math.huge, -math.huge
+
+        local lowX, lowY, lowZ =
             math.huge, math.huge, math.huge
 
-        local hx, hy, hz =
+        local highX, highY, highZ =
             -math.huge, -math.huge, -math.huge
 
-        local x0, y0 = math.huge, math.huge
-        local x1, y1 = -math.huge, -math.huge
-
         local found = false
-        local near = false
+        local nearPlane = false
 
-        for name, part in pairs(data.parts) do
-            if allowed[name] and part.Parent then
+        for _, part in ipairs(data.body) do
+            if part.Parent then
+                found = true
+
                 local cf = part.CFrame
                 local half = part.Size * 0.5
 
-                for _, sign in ipairs(signs) do
-                    local world =
-                        cf:PointToWorldSpace(sign * half)
+                if S.Box3D then
+                    local relative = basis:ToObjectSpace(cf)
 
-                    found = true
+                    local x, y, z,
+                        r00, r01, r02,
+                        r10, r11, r12,
+                        r20, r21, r22 =
+                        relative:GetComponents()
 
-                    if S.Box3D then
-                        local p =
-                            basis:PointToObjectSpace(world)
+                    local ex =
+                        math.abs(r00) * half.X
+                        + math.abs(r01) * half.Y
+                        + math.abs(r02) * half.Z
 
-                        lx = math.min(lx, p.X)
-                        ly = math.min(ly, p.Y)
-                        lz = math.min(lz, p.Z)
+                    local ey =
+                        math.abs(r10) * half.X
+                        + math.abs(r11) * half.Y
+                        + math.abs(r12) * half.Z
 
-                        hx = math.max(hx, p.X)
-                        hy = math.max(hy, p.Y)
-                        hz = math.max(hz, p.Z)
-                    end
+                    local ez =
+                        math.abs(r20) * half.X
+                        + math.abs(r21) * half.Y
+                        + math.abs(r22) * half.Z
 
-                    if S.Box2D then
-                        local q = project(camera, world)
+                    lowX = math.min(lowX, x - ex)
+                    lowY = math.min(lowY, y - ey)
+                    lowZ = math.min(lowZ, z - ez)
 
-                        if q then
-                            x0 = math.min(x0, q.X)
-                            y0 = math.min(y0, q.Y)
-                            x1 = math.max(x1, q.X)
-                            y1 = math.max(y1, q.Y)
+                    highX = math.max(highX, x + ex)
+                    highY = math.max(highY, y + ey)
+                    highZ = math.max(highZ, z + ez)
+                end
+
+                if S.Box2D then
+                    for _, sign in ipairs(signs) do
+                        local world = cf:PointToWorldSpace(
+                            sign * half
+                        )
+
+                        local point = project(camera, world)
+
+                        if point then
+                            minX = math.min(minX, point.X)
+                            minY = math.min(minY, point.Y)
+
+                            maxX = math.max(maxX, point.X)
+                            maxY = math.max(maxY, point.Y)
                         else
-                            near = true
+                            nearPlane = true
                         end
                     end
                 end
@@ -429,103 +462,118 @@ function ESP.Start(S)
         end
 
         if not found then
-            hide(data.b2)
-            hide(data.b3)
+            hide(data.box2D)
+            hide(data.box3D)
             return
         end
 
         if S.Box2D
-            and not near
-            and x1 >= 0
-            and y1 >= 0
-            and x0 <= view.X
-            and y0 <= view.Y then
+            and not nearPlane
+            and minX < maxX
+            and minY < maxY
+            and maxX >= 0
+            and maxY >= 0
+            and minX <= view.X
+            and minY <= view.Y then
 
-            data.b2 = data.b2 or newLines(4)
+            data.box2D = data.box2D or newLines(4)
 
-            local pad = 3
+            local left = math.floor(minX)
+            local top = math.floor(minY)
+            local right = math.ceil(maxX)
+            local bottom = math.ceil(maxY)
 
-            local a = Vector2.new(x0 - pad, y0 - pad)
-            local b = Vector2.new(x1 + pad, y0 - pad)
-            local c = Vector2.new(x1 + pad, y1 + pad)
-            local d = Vector2.new(x0 - pad, y1 + pad)
+            local a = Vector2.new(left, top)
+            local b = Vector2.new(right, top)
+            local c = Vector2.new(right, bottom)
+            local d = Vector2.new(left, bottom)
 
-            line(data.b2[1], a, b, view)
-            line(data.b2[2], b, c, view)
-            line(data.b2[3], c, d, view)
-            line(data.b2[4], d, a, view)
+            drawLine(data.box2D[1], a, b, view)
+            drawLine(data.box2D[2], b, c, view)
+            drawLine(data.box2D[3], c, d, view)
+            drawLine(data.box2D[4], d, a, view)
         else
-            hide(data.b2)
+            hide(data.box2D)
         end
 
         if S.Box3D then
             local center = Vector3.new(
-                (lx + hx) * 0.5,
-                (ly + hy) * 0.5,
-                (lz + hz) * 0.5
+                (lowX + highX) * 0.5,
+                (lowY + highY) * 0.5,
+                (lowZ + highZ) * 0.5
             )
 
             local half = Vector3.new(
-                (hx - lx) * 0.5,
-                (hy - ly) * 0.5,
-                (hz - lz) * 0.5
-            ) + Vector3.new(0.03, 0.03, 0.03)
+                (highX - lowX) * 0.5,
+                (highY - lowY) * 0.5,
+                (highZ - lowZ) * 0.5
+            )
 
             local allValid = true
 
             for i, sign in ipairs(signs) do
-                data.points[i] = project(
+                local point = project(
                     camera,
                     basis:PointToWorldSpace(
                         center + sign * half
                     )
                 )
 
-                if not data.points[i] then
+                data.corners[i] = point
+
+                if not point then
                     allValid = false
                 end
             end
 
             if allValid then
-                data.b3 = data.b3 or newLines(12)
+                data.box3D = data.box3D or newLines(12)
 
                 for i, edge in ipairs(edges) do
-                    line(
-                        data.b3[i],
-                        data.points[edge[1]],
-                        data.points[edge[2]],
+                    drawLine(
+                        data.box3D[i],
+                        data.corners[edge[1]],
+                        data.corners[edge[2]],
                         view
                     )
                 end
             else
-                hide(data.b3)
+                hide(data.box3D)
             end
         else
-            hide(data.b3)
+            hide(data.box3D)
         end
     end
 
     local function updateSkeleton(camera, data, view)
         if not S.Skeleton then
-            hide(data.sk)
+            hide(data.skeleton)
             return
         end
 
-        data.sk = data.sk or newLines(#bones15)
+        data.skeleton =
+            data.skeleton or newLines(#bones15)
 
-        local bones =
-            data.parts.UpperTorso and bones15 or bones6
+        local projected = data.projected
+        table.clear(projected)
 
-        for i, drawing in ipairs(data.sk) do
-            local bone = bones[i]
-            local a = bone and data.parts[bone[1]]
-            local b = bone and data.parts[bone[2]]
+        for name, part in pairs(data.parts) do
+            if allowed[name] and part.Parent then
+                projected[name] = project(
+                    camera,
+                    part.Position
+                )
+            end
+        end
 
-            if a and b then
-                line(
+        for i, drawing in ipairs(data.skeleton) do
+            local bone = data.bones[i]
+
+            if bone then
+                drawLine(
                     drawing,
-                    project(camera, a.Position),
-                    project(camera, b.Position),
+                    projected[bone[1]],
+                    projected[bone[2]],
                     view
                 )
             else
@@ -534,49 +582,25 @@ function ESP.Start(S)
         end
     end
 
-    local function updateChams(model, data)
-        if not S.Chams then
-            if data.highlight then
-                data.highlight.Enabled = false
-            end
-
-            return
-        end
-
-        if not data.highlight then
-            local highlight = Instance.new("Highlight")
-
-            highlight.Name = "VioletOutline"
-            highlight.Adornee = model
-            highlight.FillTransparency = 1
-            highlight.OutlineTransparency = 0
-            highlight.OutlineColor = S.ChamsColor
-
-            highlight.DepthMode =
-                Enum.HighlightDepthMode.AlwaysOnTop
-
-            highlight.Parent = model
-
-            data.highlight = highlight
-        end
-
-        if data.highlight.OutlineColor ~= S.ChamsColor then
-            data.highlight.OutlineColor = S.ChamsColor
-        end
-
-        data.highlight.Enabled = true
-    end
-
     local function aimOrigin(camera)
-        if S.AimMode == "Memory"
-            or UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
-
+        if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
             return camera.ViewportSize * 0.5
         end
 
         local inset = GuiService:GetGuiInset()
 
         return UIS:GetMouseLocation() - inset
+    end
+
+    local function getAimPart(data)
+        if S.AimPart == "Root" then
+            return data.root
+        end
+
+        return data.parts[S.AimPart]
+            or data.parts.Torso
+            or data.parts.Head
+            or data.root
     end
 
     local function candidate(camera, model, data, origin)
@@ -586,7 +610,9 @@ function ESP.Start(S)
 
         local part = getAimPart(data)
 
-        if not part then return nil end
+        if not part or not part.Parent then
+            return nil
+        end
 
         local offset =
             part.Position - camera.CFrame.Position
@@ -598,27 +624,31 @@ function ESP.Start(S)
         local point, visible =
             camera:WorldToViewportPoint(part.Position)
 
-        if not visible or point.Z <= 0 then
+        if not visible or point.Z <= 0.1 then
             return nil
         end
 
         local screenPoint =
             Vector2.new(point.X, point.Y)
 
-        local difference = screenPoint - origin
-        local distance = difference:Dot(difference)
+        local difference =
+            screenPoint - origin
+
+        local distance =
+            difference:Dot(difference)
 
         if distance > S.AimFOV * S.AimFOV then
             return nil
         end
 
-        return part, screenPoint, distance
+        return screenPoint, distance
     end
 
     local function updateAim(camera, dt)
         if not aiming
             or not S.AimEnabled
-            or S.MenuOpen then
+            or S.MenuOpen
+            or type(mousemoverel) ~= "function" then
 
             target = nil
             remainder = Vector2.zero
@@ -626,82 +656,67 @@ function ESP.Start(S)
         end
 
         local origin = aimOrigin(camera)
-        local part
         local screenPoint
 
         if target and cache[target] then
-            part, screenPoint =
-                candidate(camera, target, cache[target], origin)
+            screenPoint = candidate(
+                camera,
+                target,
+                cache[target],
+                origin
+            )
         end
 
-        if not part then
+        if not screenPoint then
             target = nil
 
-            local bestDistance = math.huge
+            local closest = math.huge
 
             for model, data in pairs(cache) do
-                local p, screen, distance =
-                    candidate(camera, model, data, origin)
+                local point, distance = candidate(
+                    camera,
+                    model,
+                    data,
+                    origin
+                )
 
-                if p and distance < bestDistance then
-                    bestDistance = distance
-                    part = p
-                    screenPoint = screen
+                if point and distance < closest then
+                    closest = distance
+                    screenPoint = point
                     target = model
                 end
             end
         end
 
-        if not part then
+        if not screenPoint then
             remainder = Vector2.zero
             return
         end
 
-        if S.AimMode == "Mouse" then
-            if type(mousemoverel) ~= "function" then
-                return
-            end
+        local smoothing = S.MouseSmoothing / 100
+        local speed = S.AimSensitivity / 100
 
-            local smooth = S.MouseSmoothing / 100
-            local speed = S.AimSensitivity / 100
+        local response =
+            3 + (1 - smoothing) * 45
 
-            local response = 3 + (1 - smooth) * 45
+        local alpha = math.clamp(
+            (1 - math.exp(-response * math.min(dt, 0.1)))
+                * speed,
+            0, 1
+        )
 
-            local alpha = math.clamp(
-                (1 - math.exp(-response * dt)) * speed,
-                0, 1
-            )
+        local movement =
+            (screenPoint - origin) * alpha
+            + remainder
 
-            local movement =
-                (screenPoint - origin) * alpha + remainder
+        local x = math.round(movement.X)
+        local y = math.round(movement.Y)
 
-            local x = math.round(movement.X)
-            local y = math.round(movement.Y)
+        remainder =
+            movement - Vector2.new(x, y)
 
-            remainder =
-                movement - Vector2.new(x, y)
-
-            if x ~= 0 or y ~= 0 then
-                mousemoverel(x, y)
-            end
-        else
-            local smooth = S.MemorySmoothing / 100
-            local response = 2 + (1 - smooth) * 48
-
-            local alpha =
-                1 - math.exp(-response * dt)
-
-            local desired = CFrame.lookAt(
-                camera.CFrame.Position,
-                part.Position
-            )
-
-            camera.CFrame =
-                camera.CFrame:Lerp(desired, alpha)
-
-            if S.MemoryMethod == "Focus" then
-                camera.Focus = CFrame.new(part.Position)
-            end
+        if x ~= 0 or y ~= 0 then
+            mousemoverel(x, y)
         end
     end
 
@@ -748,41 +763,33 @@ function ESP.Start(S)
 
             local view = camera.ViewportSize
             local cameraPosition = camera.CFrame.Position
+            local maxDistance = S.Distance * S.Distance
 
-            local maxDistanceSquared =
-                S.Distance * S.Distance
+            local visualsEnabled = S.Enabled and (
+                S.Box2D or S.Box3D or S.Skeleton
+            )
 
             for model, data in pairs(cache) do
-                if data.h.Parent ~= model
+                if data.humanoid.Parent ~= model
                     or not model:IsDescendantOf(Workspace) then
 
                     remove(model)
-
-                elseif not S.Enabled
-                    or model == player.Character
-                    or data.h.Health <= 0
+                elseif not visualsEnabled
+                    or not valid(model, data)
                     or (data.isNPC and not S.NPCESP) then
 
                     hideAll(data)
-
                 else
-                    local root = getRoot(data)
+                    local offset =
+                        data.root.Position - cameraPosition
 
-                    if root and root.Parent then
-                        local offset =
-                            root.Position - cameraPosition
-
-                        if offset:Dot(offset) <= maxDistanceSquared then
-                            data.hidden = false
-
-                            updateBoxes(camera, data, root, view)
-                            updateSkeleton(camera, data, view)
-                            updateChams(model, data)
-                        else
-                            hideAll(data)
-                        end
-                    else
+                    if offset:Dot(offset) > maxDistance then
                         hideAll(data)
+                    else
+                        data.hidden = false
+
+                        updateBoxes(camera, data, view)
+                        updateSkeleton(camera, data, view)
                     end
                 end
             end
@@ -811,11 +818,7 @@ function ESP.Start(S)
     end
 
     return {
-        Destroy = destroy,
-
-        GetCount = function()
-            return tracked
-        end
+        Destroy = destroy
     }
 end
 
