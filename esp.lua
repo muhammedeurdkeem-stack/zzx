@@ -114,7 +114,7 @@ function ESP.Start(S)
 
         label.Visible = false
         label.Center = true
-        label.Outline = true
+        label.Outline = false
         label.OutlineColor = Color3.new(0, 0, 0)
         label.Size = 13
         label.Font = 0
