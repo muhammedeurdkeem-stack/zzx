@@ -97,14 +97,31 @@ function ESP.Start(S)
 
         for i = 1, amount do
             local line = Drawing.new("Line")
+
             line.Visible = false
             line.Thickness = 1
             line.Transparency = 1
             line.Color = S.Color
+
             lines[i] = line
         end
 
         return lines
+    end
+
+    local function newDistance()
+        local label = Drawing.new("Text")
+
+        label.Visible = false
+        label.Center = true
+        label.Outline = true
+        label.OutlineColor = Color3.new(0, 0, 0)
+        label.Size = 13
+        label.Font = 0
+        label.Transparency = 1
+        label.Color = S.Color
+
+        return label
     end
 
     local function hide(lines)
@@ -118,6 +135,8 @@ function ESP.Start(S)
     end
 
     local function destroyDrawing(object)
+        if not object then return end
+
         local ok = pcall(function()
             object:Destroy()
         end)
@@ -137,18 +156,26 @@ function ESP.Start(S)
         end
     end
 
+    local function hideDistance(data)
+        if data.distanceLabel then
+            data.distanceLabel.Visible = false
+        end
+    end
+
     local function hideAll(data)
         if data.hidden then return end
 
         hide(data.box2D)
         hide(data.box3D)
         hide(data.skeleton)
+        hideDistance(data)
 
         data.hidden = true
     end
 
     local function remove(model)
         local data = cache[model]
+
         if not data then return end
 
         cache[model] = nil
@@ -164,15 +191,20 @@ function ESP.Start(S)
         destroyLines(data.box2D)
         destroyLines(data.box3D)
         destroyLines(data.skeleton)
+        destroyDrawing(data.distanceLabel)
     end
 
     local function isBodyPart(object, model)
-        if not object:IsA("BasePart") then return false end
+        if not object:IsA("BasePart") then
+            return false
+        end
 
         local parent = object.Parent
 
         while parent and parent ~= model do
-            if parent:IsA("Accessory") or parent:IsA("Tool") then
+            if parent:IsA("Accessory")
+                or parent:IsA("Tool") then
+
                 return false
             end
 
@@ -202,7 +234,9 @@ function ESP.Start(S)
                     or name == "Root"
                     or name == "HumanoidRootPart" then
 
-                    if not data.parts[name] or object.Parent == model then
+                    if not data.parts[name]
+                        or object.Parent == model then
+
                         data.parts[name] = object
                     end
                 end
@@ -217,7 +251,8 @@ function ESP.Start(S)
             end
         end
 
-        data.bones = data.parts.UpperTorso and bones15 or bones6
+        data.bones =
+            data.parts.UpperTorso and bones15 or bones6
 
         data.root = data.parts.HumanoidRootPart
             or data.parts.Root
@@ -275,8 +310,11 @@ function ESP.Start(S)
             end)
         end
 
-        data.events[1] = model.DescendantAdded:Connect(refresh)
-        data.events[2] = model.DescendantRemoving:Connect(refresh)
+        data.events[1] =
+            model.DescendantAdded:Connect(refresh)
+
+        data.events[2] =
+            model.DescendantRemoving:Connect(refresh)
     end
 
     connect(Workspace.DescendantAdded, function(object)
@@ -341,10 +379,43 @@ function ESP.Start(S)
         line.Visible = true
     end
 
-    local function updateBoxes(camera, data, view)
-        if not S.Box2D and not S.Box3D then
+    local function updateDistance(data, distance, x, y, view)
+        if not S.DistanceESP
+            or x < 0
+            or x > view.X
+            or y < 0
+            or y > view.Y - 15 then
+
+            hideDistance(data)
+            return
+        end
+
+        data.distanceLabel =
+            data.distanceLabel or newDistance()
+
+        local label = data.distanceLabel
+        local rounded = math.round(distance)
+
+        if data.lastDistance ~= rounded then
+            data.lastDistance = rounded
+            label.Text = tostring(rounded) .. " studs"
+        end
+
+        if label.Color ~= S.Color then
+            label.Color = S.Color
+        end
+
+        label.Position = Vector2.new(x, y)
+        label.Visible = true
+    end
+
+    local function updateBoxes(camera, data, view, distance)
+        local needScreen = S.Box2D or S.DistanceESP
+
+        if not needScreen and not S.Box3D then
             hide(data.box2D)
             hide(data.box3D)
+            hideDistance(data)
             return
         end
 
@@ -353,8 +424,11 @@ function ESP.Start(S)
         local minX, minY = math.huge, math.huge
         local maxX, maxY = -math.huge, -math.huge
 
-        local lx, ly, lz = math.huge, math.huge, math.huge
-        local hx, hy, hz = -math.huge, -math.huge, -math.huge
+        local lx, ly, lz =
+            math.huge, math.huge, math.huge
+
+        local hx, hy, hz =
+            -math.huge, -math.huge, -math.huge
 
         local found = false
         local nearPlane = false
@@ -394,7 +468,7 @@ function ESP.Start(S)
                     hz = math.max(hz, z + ez)
                 end
 
-                if S.Box2D then
+                if needScreen then
                     for _, sign in ipairs(signs) do
                         local p = project(
                             camera,
@@ -404,6 +478,7 @@ function ESP.Start(S)
                         if p then
                             minX = math.min(minX, p.X)
                             minY = math.min(minY, p.Y)
+
                             maxX = math.max(maxX, p.X)
                             maxY = math.max(maxY, p.Y)
                         else
@@ -417,24 +492,31 @@ function ESP.Start(S)
         if not found then
             hide(data.box2D)
             hide(data.box3D)
+            hideDistance(data)
             return
         end
 
-        if S.Box2D
+        local validBounds = needScreen
             and not nearPlane
             and minX < maxX
             and minY < maxY
             and maxX >= 0
             and maxY >= 0
             and minX <= view.X
-            and minY <= view.Y then
+            and minY <= view.Y
 
+        if S.Box2D and validBounds then
             data.box2D = data.box2D or newLines(4)
 
-            local a = Vector2.new(math.floor(minX), math.floor(minY))
-            local b = Vector2.new(math.ceil(maxX), math.floor(minY))
-            local c = Vector2.new(math.ceil(maxX), math.ceil(maxY))
-            local d = Vector2.new(math.floor(minX), math.ceil(maxY))
+            local left = math.floor(minX)
+            local top = math.floor(minY)
+            local right = math.ceil(maxX)
+            local bottom = math.ceil(maxY)
+
+            local a = Vector2.new(left, top)
+            local b = Vector2.new(right, top)
+            local c = Vector2.new(right, bottom)
+            local d = Vector2.new(left, bottom)
 
             drawLine(data.box2D[1], a, b, view)
             drawLine(data.box2D[2], b, c, view)
@@ -442,6 +524,18 @@ function ESP.Start(S)
             drawLine(data.box2D[4], d, a, view)
         else
             hide(data.box2D)
+        end
+
+        if S.DistanceESP and validBounds then
+            updateDistance(
+                data,
+                distance,
+                (minX + maxX) * 0.5,
+                maxY + 4,
+                view
+            )
+        else
+            hideDistance(data)
         end
 
         if S.Box3D then
@@ -462,7 +556,9 @@ function ESP.Start(S)
             for i, sign in ipairs(signs) do
                 local p = project(
                     camera,
-                    basis:PointToWorldSpace(center + sign * half)
+                    basis:PointToWorldSpace(
+                        center + sign * half
+                    )
                 )
 
                 data.corners[i] = p
@@ -497,14 +593,17 @@ function ESP.Start(S)
             return
         end
 
-        data.skeleton = data.skeleton or newLines(#bones15)
+        data.skeleton =
+            data.skeleton or newLines(#bones15)
 
         local projected = data.projected
+
         table.clear(projected)
 
         for name, part in pairs(data.parts) do
             if allowed[name] and part.Parent then
-                projected[name] = project(camera, part.Position)
+                projected[name] =
+                    project(camera, part.Position)
             end
         end
 
@@ -534,8 +633,11 @@ function ESP.Start(S)
         return UIS:GetMouseLocation() - inset
     end
 
-    local function updateFOV(camera, origin)
-        if not S.ShowFOV or not S.AimEnabled or S.MenuOpen then
+    local function updateFOV(origin)
+        if not S.ShowFOV
+            or not S.AimEnabled
+            or S.MenuOpen then
+
             circle.Visible = false
             return
         end
@@ -577,21 +679,22 @@ function ESP.Start(S)
             return nil
         end
 
-        local point, visible = camera:WorldToViewportPoint(part.Position)
+        local p, visible =
+            camera:WorldToViewportPoint(part.Position)
 
-        if not visible or point.Z <= 0.1 then
+        if not visible or p.Z <= 0.1 then
             return nil
         end
 
-        local screenPoint = Vector2.new(point.X, point.Y)
-        local delta = screenPoint - origin
+        local screen = Vector2.new(p.X, p.Y)
+        local delta = screen - origin
         local distance = delta:Dot(delta)
 
         if distance > S.AimFOV * S.AimFOV then
             return nil
         end
 
-        return screenPoint, distance
+        return screen, distance
     end
 
     local function updateAim(camera, dt, origin)
@@ -608,17 +711,19 @@ function ESP.Start(S)
         local point
 
         if target and cache[target] then
-            point = candidate(camera, target, cache[target], origin)
+            point = candidate(
+                camera, target, cache[target], origin
+            )
         end
 
         if not point then
             target = nil
+
             local best = math.huge
 
             for model, data in pairs(cache) do
-                local position, distance = candidate(
-                    camera, model, data, origin
-                )
+                local position, distance =
+                    candidate(camera, model, data, origin)
 
                 if position and distance < best then
                     best = distance
@@ -638,11 +743,13 @@ function ESP.Start(S)
         local response = 3 + (1 - smoothing) * 45
 
         local alpha = math.clamp(
-            (1 - math.exp(-response * math.min(dt, 0.1))) * speed,
+            (1 - math.exp(-response * math.min(dt, 0.1)))
+                * speed,
             0, 1
         )
 
-        local movement = (point - origin) * alpha + remainder
+        local movement =
+            (point - origin) * alpha + remainder
 
         local x = math.round(movement.X)
         local y = math.round(movement.Y)
@@ -677,7 +784,8 @@ function ESP.Start(S)
         circle.Visible = false
     end)
 
-    local renderName = "VioletRender_" .. tostring(os.clock())
+    local renderName =
+        "VioletRender_" .. tostring(os.clock())
 
     RunService:BindToRenderStep(
         renderName,
@@ -697,15 +805,31 @@ function ESP.Start(S)
 
             local origin = aimOrigin(camera)
 
-            updateFOV(camera, origin)
+            updateFOV(origin)
             updateAim(camera, dt, origin)
 
             local view = camera.ViewportSize
             local cameraPosition = camera.CFrame.Position
             local maxDistance = S.Distance * S.Distance
 
+            local character = player.Character
+
+            local localRoot = character and (
+                character:FindFirstChild("HumanoidRootPart")
+                or character:FindFirstChild("Root")
+                or character:FindFirstChild("Head")
+            )
+
+            local localPosition =
+                localRoot and localRoot:IsA("BasePart")
+                and localRoot.Position
+                or cameraPosition
+
             local visualsEnabled = S.Enabled and (
-                S.Box2D or S.Box3D or S.Skeleton
+                S.Box2D
+                or S.Box3D
+                or S.Skeleton
+                or S.DistanceESP
             )
 
             for model, data in pairs(cache) do
@@ -713,20 +837,35 @@ function ESP.Start(S)
                     or not model:IsDescendantOf(Workspace) then
 
                     remove(model)
+
                 elseif not visualsEnabled
                     or not valid(model, data)
                     or (data.isNPC and not S.NPCESP) then
 
                     hideAll(data)
                 else
-                    local offset = data.root.Position - cameraPosition
+                    local offset =
+                        data.root.Position - cameraPosition
 
-                    if offset:Dot(offset) > maxDistance then
+                    local squared = offset:Dot(offset)
+
+                    if squared > maxDistance then
                         hideAll(data)
                     else
                         data.hidden = false
 
-                        updateBoxes(camera, data, view)
+                        local distance = 0
+
+                        if S.DistanceESP then
+                            distance = (
+                                data.root.Position - localPosition
+                            ).Magnitude
+                        end
+
+                        updateBoxes(
+                            camera, data, view, distance
+                        )
+
                         updateSkeleton(camera, data, view)
                     end
                 end
@@ -757,7 +896,9 @@ function ESP.Start(S)
         target = nil
     end
 
-    return {Destroy = destroy}
+    return {
+        Destroy = destroy
+    }
 end
 
 return ESP
