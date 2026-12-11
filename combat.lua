@@ -1,4 +1,6 @@
-local Combat = {}
+local Combat = {
+    Version = "6.0.0"
+}
 
 function Combat.Start(S, ESP)
     local RunService = game:GetService("RunService")
@@ -18,17 +20,14 @@ function Combat.Start(S, ESP)
             "head", "headpart", "skull",
             "neck", "uppertorso", "torso", "body"
         },
-
         UpperTorso = {
             "uppertorso", "chest", "torso",
             "upperbody", "body", "spine"
         },
-
         LowerTorso = {
             "lowertorso", "pelvis", "hips",
             "lowerbody", "torso", "body"
         },
-
         Root = {
             "humanoidrootpart", "root",
             "rootpart", "pelvis", "body"
@@ -99,11 +98,12 @@ function Combat.Start(S, ESP)
             end
 
             table.clear(originals)
-
             return true
         end
 
-        if type(getgc) ~= "function" then return false end
+        if type(getgc) ~= "function" then
+            return false
+        end
 
         local ok, objects = pcall(getgc, true)
 
@@ -168,6 +168,9 @@ function Combat.Start(S, ESP)
             return part
                 and part:IsA("BasePart")
                 and part:IsDescendantOf(model)
+                and part.Name ~= "Default"
+                and part.Name ~= "DefaultHigh"
+                and part.Name ~= "FakeHead"
         end
 
         if S.AimPart == "Root" and usable(data.root) then
@@ -366,6 +369,7 @@ function Combat.Start(S, ESP)
     end
 
     return {
+        Version = Combat.Version,
         Destroy = destroy,
         SetRecoil = setRecoil
     }
