@@ -19,6 +19,7 @@ local S = {
     ShowFOV = false,
 
     NoRecoil = false,
+
     MenuScale = 1,
     MenuOpen = true,
     MenuKey = Enum.KeyCode.RightShift
@@ -26,13 +27,20 @@ local S = {
 
 local ConfigPath = "violet_settings.json"
 
-local canSave = type(readfile) == "function"
+local canSave =
+    type(readfile) == "function"
     and type(writefile) == "function"
 
 local boolKeys = {
-    "Enabled", "Box2D", "Box3D",
-    "Skeleton", "NPCESP", "DistanceESP",
-    "AimEnabled", "ShowFOV", "NoRecoil"
+    "Enabled",
+    "Box2D",
+    "Box3D",
+    "Skeleton",
+    "NPCESP",
+    "DistanceESP",
+    "AimEnabled",
+    "ShowFOV",
+    "NoRecoil"
 }
 
 local numberKeys = {
@@ -44,8 +52,29 @@ local numberKeys = {
 }
 
 local targets = {
-    "Head", "UpperTorso", "LowerTorso", "Root"
+    "Head",
+    "UpperTorso",
+    "LowerTorso",
+    "Root"
 }
+
+local renderer
+local combat
+local interface
+
+local unloaded = false
+local saveTask
+
+local environment =
+    type(getgenv) == "function"
+    and getgenv()
+    or _G
+
+if type(environment.VioletSession) == "table"
+    and type(environment.VioletSession.Destroy) == "function" then
+
+    pcall(environment.VioletSession.Destroy)
+end
 
 local function finite(value)
     return type(value) == "number"
@@ -57,10 +86,14 @@ local function loadSettings()
     if not canSave then return end
 
     local ok, data = pcall(function()
-        return HttpService:JSONDecode(readfile(ConfigPath))
+        return HttpService:JSONDecode(
+            readfile(ConfigPath)
+        )
     end)
 
-    if not ok or type(data) ~= "table" then return end
+    if not ok or type(data) ~= "table" then
+        return
+    end
 
     for _, key in ipairs(boolKeys) do
         if type(data[key]) == "boolean" then
@@ -71,7 +104,9 @@ local function loadSettings()
     for key, limits in pairs(numberKeys) do
         if finite(data[key]) then
             S[key] = math.clamp(
-                data[key], limits[1], limits[2]
+                data[key],
+                limits[1],
+                limits[2]
             )
         end
     end
@@ -103,16 +138,15 @@ local function loadSettings()
     end
 end
 
-local unloaded = false
-local saveTask
-
 local function saveSettings()
     if not canSave then return end
 
     pcall(function()
         local data = {
             Version = 6,
+
             AimPart = S.AimPart,
+
             Color = {
                 math.round(S.Color.R * 255),
                 math.round(S.Color.G * 255),
@@ -136,7 +170,7 @@ local function saveSettings()
 end
 
 local function scheduleSave()
-    if not canSave then return end
+    if not canSave or unloaded then return end
 
     if saveTask then
         task.cancel(saveTask)
@@ -151,125 +185,98 @@ local function scheduleSave()
     end)
 end
 
-local originals = setmetatable({}, {
-    __mode = "k"
-})
-
-local function setRecoil(enabled)
-    if not enabled then
-        for object, value in pairs(originals) do
-            pcall(function()
-                if rawget(object, "RecoilForce") == 0 then
-                    rawset(object, "RecoilForce", value)
-                end
-            end)
-        end
-
-        table.clear(originals)
-        return true
-    end
-
-    if type(getgc) ~= "function" then return false end
-
-    local ok, objects = pcall(getgc, true)
-
-    if not ok or type(objects) ~= "table" then
-        return false
-    end
-
-    local modified = false
-
-    for _, object in pairs(objects) do
-        if type(object) == "table"
-            and not table.isfrozen(object) then
-
-            local value = rawget(object, "RecoilForce")
-
-            if type(value) == "number" then
-                if originals[object] == nil then
-                    originals[object] = value
-                end
-
-                if pcall(rawset, object, "RecoilForce", 0) then
-                    modified = true
-                end
-            end
-        end
-    end
-
-    return modified
-end
-
 local function change(key, value)
     if unloaded or S[key] == nil then
         return false
     end
 
     if numberKeys[key] then
-        if not finite(value) then return false end
+        if not finite(value) then
+            return false
+        end
 
         local limits = numberKeys[key]
 
         value = math.clamp(
-            value, limits[1], limits[2]
+            value,
+            limits[1],
+            limits[2]
         )
+
     elseif key == "AimPart" then
         if not table.find(targets, value) then
             return false
         end
+
     elseif key == "Color" then
         if typeof(value) ~= "Color3" then
             return false
         end
+
     elseif type(S[key]) ~= type(value) then
         return false
     end
 
-    if S[key] == value then return true end
+    if S[key] == value then
+        return true
+    end
 
-    if key == "NoRecoil" and not setRecoil(value) then
-        return false
+    if key == "NoRecoil" then
+        if not combat then
+            return false
+        end
+
+        local ok, success = pcall(
+            combat.SetRecoil,
+            value
+        )
+
+        if not ok or not success then
+            return false
+        end
     end
 
     S[key] = value
+
     scheduleSave()
 
     return true
 end
 
 local function loadModule(name)
-    local source = game:HttpGet(BASE .. name .. ".lua")
-    local chunk, err = loadstring(
-        source, "@" .. name .. ".lua"
+    local url = BASE .. name .. ".lua"
+
+    local downloaded, source = pcall(function()
+        return game:HttpGet(url)
+    end)
+
+    assert(
+        downloaded,
+        "Failed to download " .. name .. ".lua: "
+            .. tostring(source)
     )
 
-    assert(chunk, err)
+    local chunk, err = loadstring(
+        source,
+        "@" .. name .. ".lua"
+    )
+
+    assert(
+        chunk,
+        "Failed to compile " .. name .. ".lua: "
+            .. tostring(err)
+    )
 
     local module = chunk()
 
     assert(
         type(module) == "table"
-        and type(module.Start) == "function",
+            and type(module.Start) == "function",
         "Invalid module: " .. name
     )
 
     return module
 end
-
-local environment = type(getgenv) == "function"
-    and getgenv()
-    or _G
-
-if type(environment.VioletSession) == "table"
-    and type(environment.VioletSession.Destroy) == "function" then
-
-    pcall(environment.VioletSession.Destroy)
-end
-
-loadSettings()
-
-local renderer
-local interface
 
 local function unload()
     if unloaded then return end
@@ -282,29 +289,55 @@ local function unload()
     end
 
     saveSettings()
-    setRecoil(false)
-
-    if renderer then
-        pcall(renderer.Destroy)
-    end
 
     if interface then
         pcall(interface.Destroy)
+        interface = nil
+    end
+
+    if combat then
+        pcall(combat.Destroy)
+        combat = nil
+    end
+
+    if renderer then
+        pcall(renderer.Destroy)
+        renderer = nil
     end
 
     environment.VioletSession = nil
 end
 
+loadSettings()
+
 local ok, err = pcall(function()
     local ESP = loadModule("esp")
+    local Combat = loadModule("combat")
     local UI = loadModule("ui")
 
-    if S.NoRecoil and not setRecoil(true) then
-        S.NoRecoil = false
+    renderer = ESP.Start(S)
+
+    assert(
+        type(renderer.GetTargets) == "function",
+        "ESP module is outdated"
+    )
+
+    combat = Combat.Start(S, renderer)
+
+    if S.NoRecoil then
+        local success = combat.SetRecoil(true)
+
+        if not success then
+            S.NoRecoil = false
+        end
     end
 
-    renderer = ESP.Start(S)
-    interface = UI.Start(S, change, unload, saveSettings)
+    interface = UI.Start(
+        S,
+        change,
+        unload,
+        saveSettings
+    )
 end)
 
 if not ok then
@@ -313,7 +346,11 @@ if not ok then
 end
 
 local session = {
+    Version = "5.6.0",
     Settings = S,
+    ESP = renderer,
+    Combat = combat,
+    UI = interface,
     Destroy = unload
 }
 
