@@ -3,8 +3,6 @@ local ESP = {}
 function ESP.Start(S)
     local Players = game:GetService("Players")
     local RunService = game:GetService("RunService")
-    local UIS = game:GetService("UserInputService")
-    local GuiService = game:GetService("GuiService")
     local Workspace = game:GetService("Workspace")
 
     local player = Players.LocalPlayer
@@ -14,12 +12,8 @@ function ESP.Start(S)
     local cache = {}
     local connections = {}
     local alive = true
-    local aiming = false
-    local target
-    local remainder = Vector2.zero
 
     local BLACK = Color3.fromRGB(8, 8, 10)
-    local WHITE = Color3.fromRGB(235, 235, 240)
 
     local names = {
         "Head", "UpperTorso", "LowerTorso",
@@ -161,24 +155,6 @@ function ESP.Start(S)
         return label
     end
 
-    local function newCircle(color, thickness, opacity, zindex)
-        local circle = Drawing.new("Circle")
-
-        circle.Visible = false
-        circle.Filled = false
-        circle.NumSides = 96
-        circle.Color = color
-        circle.Thickness = thickness
-        circle.Transparency = opacity
-        circle.ZIndex = zindex
-        circle.Radius = S.AimFOV
-
-        return circle
-    end
-
-    local circle = newCircle(WHITE, 1, 0.85, 4)
-    local circleOutline = newCircle(BLACK, 2.5, 0.45, 3)
-
     local function hideDistance(data)
         if data.distanceLabel then
             data.distanceLabel.Visible = false
@@ -217,10 +193,6 @@ function ESP.Start(S)
 
         cache[model] = nil
 
-        if target == model then
-            target = nil
-        end
-
         for _, event in ipairs(data.events) do
             event:Disconnect()
         end
@@ -246,6 +218,15 @@ function ESP.Start(S)
         end
 
         return parent == model
+    end
+
+    local function refreshExclusion(model, data)
+        data.excluded =
+            model.Name == "Male" and data.hasHinge
+
+        if data.excluded then
+            clearVisuals(data)
+        end
     end
 
     local function refreshRig(model, data)
@@ -290,9 +271,8 @@ function ESP.Start(S)
             end
         end
 
-        data.bones = data.parts.UpperTorso
-            and bones15
-            or bones6
+        data.bones =
+            data.parts.UpperTorso and bones15 or bones6
 
         data.root = data.parts.HumanoidRootPart
             or data.parts.Root
@@ -301,12 +281,7 @@ function ESP.Start(S)
             or data.parts.Torso
             or data.parts.Head
 
-        data.excluded =
-            model.Name == "Male" and data.hasHinge
-
-        if data.excluded then
-            clearVisuals(data)
-        end
+        refreshExclusion(model, data)
     end
 
     local function register(humanoid)
@@ -353,15 +328,13 @@ function ESP.Start(S)
         end
 
         local function refresh(object)
-            if not object:IsA("BasePart")
-                and not object:IsA("Model")
-                and not object:IsA("Folder")
-                and not object:IsA("HingeConstraint") then
+            if object:IsA("BasePart")
+                or object:IsA("Model")
+                or object:IsA("Folder")
+                or object:IsA("HingeConstraint") then
 
-                return
+                scheduleRefresh()
             end
-
-            scheduleRefresh()
         end
 
         data.events[1] =
@@ -372,12 +345,7 @@ function ESP.Start(S)
 
         data.events[3] =
             model:GetPropertyChangedSignal("Name"):Connect(function()
-                data.excluded =
-                    model.Name == "Male" and data.hasHinge
-
-                if data.excluded then
-                    clearVisuals(data)
-                end
+                refreshExclusion(model, data)
             end)
     end
 
@@ -699,204 +667,22 @@ function ESP.Start(S)
         end
     end
 
-    local function aimOrigin(camera)
-        if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
-            return camera.ViewportSize * 0.5
-        end
-
-        local inset = GuiService:GetGuiInset()
-
-        return UIS:GetMouseLocation() - inset
-    end
-
-    local function updateFOV(origin)
-        local visible =
-            S.ShowFOV
-            and S.AimEnabled
-            and not S.MenuOpen
-
-        if not visible then
-            circle.Visible = false
-            circleOutline.Visible = false
-            return
-        end
-
-        circle.Position = origin
-        circleOutline.Position = origin
-
-        if circle.Radius ~= S.AimFOV then
-            circle.Radius = S.AimFOV
-            circleOutline.Radius = S.AimFOV
-        end
-
-        circleOutline.Visible = true
-        circle.Visible = true
-    end
-
-    local function getAimPart(data)
-        if S.AimPart == "Root" then
-            return data.root
-        end
-
-        return data.parts[S.AimPart]
-            or data.parts.Torso
-            or data.parts.Head
-            or data.root
-    end
-
-    local function candidate(camera, model, data, origin)
-        if not valid(model, data) or data.isNPC then
-            return nil
-        end
-
-        local part = getAimPart(data)
-
-        if not part or not part.Parent then
-            return nil
-        end
-
-        local offset =
-            part.Position - camera.CFrame.Position
-
-        if offset:Dot(offset) > S.Distance * S.Distance then
-            return nil
-        end
-
-        local p, visible =
-            camera:WorldToViewportPoint(part.Position)
-
-        if not visible or p.Z <= 0.1 then
-            return nil
-        end
-
-        local screen = Vector2.new(p.X, p.Y)
-        local delta = screen - origin
-        local distance = delta:Dot(delta)
-
-        if distance > S.AimFOV * S.AimFOV then
-            return nil
-        end
-
-        return screen, distance
-    end
-
-    local function updateAim(camera, dt, origin)
-        if not aiming
-            or not S.AimEnabled
-            or S.MenuOpen
-            or type(mousemoverel) ~= "function" then
-
-            target = nil
-            remainder = Vector2.zero
-            return
-        end
-
-        local point
-
-        if target and cache[target] then
-            point = candidate(
-                camera,
-                target,
-                cache[target],
-                origin
-            )
-        end
-
-        if not point then
-            target = nil
-
-            local best = math.huge
-
-            for model, data in pairs(cache) do
-                local position, distance =
-                    candidate(camera, model, data, origin)
-
-                if position and distance < best then
-                    best = distance
-                    point = position
-                    target = model
-                end
-            end
-        end
-
-        if not point then
-            remainder = Vector2.zero
-            return
-        end
-
-        local smoothing = S.MouseSmoothing / 100
-        local speed = S.AimSensitivity / 100
-        local response = 3 + (1 - smoothing) * 45
-
-        local alpha = math.clamp(
-            (1 - math.exp(
-                -response * math.min(dt, 0.1)
-            )) * speed,
-            0, 1
-        )
-
-        local movement =
-            (point - origin) * alpha + remainder
-
-        local x = math.round(movement.X)
-        local y = math.round(movement.Y)
-
-        remainder = movement - Vector2.new(x, y)
-
-        if x ~= 0 or y ~= 0 then
-            mousemoverel(x, y)
-        end
-    end
-
-    connect(UIS.InputBegan, function(input, processed)
-        if processed or S.MenuOpen then return end
-
-        if input.UserInputType == Enum.UserInputType.MouseButton2 then
-            aiming = true
-        end
-    end)
-
-    connect(UIS.InputEnded, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton2 then
-            aiming = false
-            target = nil
-            remainder = Vector2.zero
-        end
-    end)
-
-    connect(UIS.WindowFocusReleased, function()
-        aiming = false
-        target = nil
-        remainder = Vector2.zero
-
-        circle.Visible = false
-        circleOutline.Visible = false
-    end)
-
     local renderName =
-        "VioletRender_" .. tostring(os.clock())
+        "VioletESP_" .. tostring(os.clock())
 
     RunService:BindToRenderStep(
         renderName,
         Enum.RenderPriority.Camera.Value + 1,
-        function(dt)
+        function()
             local camera = Workspace.CurrentCamera
 
             if not camera then
-                circle.Visible = false
-                circleOutline.Visible = false
-
                 for _, data in pairs(cache) do
                     hideAll(data)
                 end
 
                 return
             end
-
-            local origin = aimOrigin(camera)
-
-            updateFOV(origin)
-            updateAim(camera, dt, origin)
 
             local view = camera.ViewportSize
             local cameraPosition = camera.CFrame.Position
@@ -994,17 +780,16 @@ function ESP.Start(S)
             remove(model)
         end
 
-        destroyDrawing(circle)
-        destroyDrawing(circleOutline)
-
         table.clear(connections)
         table.clear(cache)
-
-        target = nil
     end
 
     return {
-        Destroy = destroy
+        Destroy = destroy,
+
+        GetTargets = function()
+            return cache
+        end
     }
 end
 
