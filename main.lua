@@ -1,5 +1,5 @@
-local BASE = "https://raw.githubusercontent.com/muhammedeurdkeem-stack/zzx/main/"
 
+local BASE = "https://raw.githubusercontent.com/muhammedeurdkeem-stack/zzx/main/"
 local HttpService = game:GetService("HttpService")
 
 local S = {
@@ -20,8 +20,8 @@ local S = {
     AimSensitivity = 50,
     MouseSmoothing = 50,
     MemorySmoothing = 50,
-    AimFOV = 250,
     MemoryMethod = "CFrame",
+    AimFOV = 250,
 
     NoRecoil = false,
     MenuOpen = true,
@@ -34,102 +34,160 @@ local canSave =
     type(readfile) == "function"
     and type(writefile) == "function"
 
-local saveKeys = {
+local boolKeys = {
     "Enabled", "Box2D", "Box3D",
     "Skeleton", "Chams", "NPCESP",
-    "Distance", "Color", "ChamsColor",
-    "AimEnabled", "AimMode", "AimPart",
-    "AimSensitivity", "MouseSmoothing",
-    "MemorySmoothing", "AimFOV",
-    "MemoryMethod", "NoRecoil"
+    "AimEnabled", "NoRecoil"
 }
+
+local numberKeys = {
+    Distance = {100, 3000},
+    AimSensitivity = {1, 100},
+    MouseSmoothing = {0, 100},
+    MemorySmoothing = {0, 100},
+    AimFOV = {50, 600}
+}
+
+local colorKeys = {
+    "Color",
+    "ChamsColor"
+}
+
+local stringKeys = {
+    AimMode = {"Mouse", "Memory"},
+    AimPart = {"Head", "UpperTorso", "LowerTorso", "Root"},
+    MemoryMethod = {"CFrame", "Focus"}
+}
+
+local function validNumber(n)
+    return type(n) == "number"
+        and n == n
+        and math.abs(n) < math.huge
+end
 
 local function loadSettings()
     if not canSave then return end
 
-    pcall(function()
-        local data = HttpService:JSONDecode(readfile(ConfigPath))
-
-        for _, key in ipairs(saveKeys) do
-            local value = data[key]
-            local original = S[key]
-
-            if typeof(original) == "Color3" then
-                if type(value) == "table" and #value == 3 then
-                    S[key] = Color3.new(
-                        math.clamp(value[1], 0, 1),
-                        math.clamp(value[2], 0, 1),
-                        math.clamp(value[3], 0, 1)
-                    )
-                end
-            elseif type(value) == type(original) then
-                S[key] = value
-            end
-        end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(readfile(ConfigPath))
     end)
 
-    S.Distance = math.clamp(S.Distance, 100, 3000)
-    S.AimFOV = math.clamp(S.AimFOV, 50, 600)
-    S.AimSensitivity = math.clamp(S.AimSensitivity, 1, 100)
-    S.MouseSmoothing = math.clamp(S.MouseSmoothing, 0, 100)
-    S.MemorySmoothing = math.clamp(S.MemorySmoothing, 0, 100)
+    if not ok or type(data) ~= "table" then
+        return
+    end
 
-    if S.AimMode ~= "Mouse" and S.AimMode ~= "Memory" then
-        S.AimMode = "Mouse"
+    for _, key in ipairs(boolKeys) do
+        if type(data[key]) == "boolean" then
+            S[key] = data[key]
+        end
+    end
+
+    for key, limits in pairs(numberKeys) do
+        if validNumber(data[key]) then
+            S[key] = math.clamp(
+                data[key],
+                limits[1],
+                limits[2]
+            )
+        end
+    end
+
+    for key, values in pairs(stringKeys) do
+        if table.find(values, data[key]) then
+            S[key] = data[key]
+        end
+    end
+
+    for _, key in ipairs(colorKeys) do
+        local rgb = data[key]
+
+        if type(rgb) == "table"
+            and validNumber(rgb[1])
+            and validNumber(rgb[2])
+            and validNumber(rgb[3]) then
+
+            S[key] = Color3.fromRGB(
+                math.clamp(rgb[1], 0, 255),
+                math.clamp(rgb[2], 0, 255),
+                math.clamp(rgb[3], 0, 255)
+            )
+        end
     end
 end
 
 local saveVersion = 0
+local unloaded = false
 
 local function saveSettings()
     if not canSave then return end
 
-    pcall(function()
-        local data = {}
+    local ok, err = pcall(function()
+        local data = {Version = 3}
 
-        for _, key in ipairs(saveKeys) do
-            local value = S[key]
-
-            if typeof(value) == "Color3" then
-                data[key] = {value.R, value.G, value.B}
-            else
-                data[key] = value
-            end
+        for _, key in ipairs(boolKeys) do
+            data[key] = S[key]
         end
 
-        writefile(ConfigPath, HttpService:JSONEncode(data))
+        for key in pairs(numberKeys) do
+            data[key] = S[key]
+        end
+
+        for key in pairs(stringKeys) do
+            data[key] = S[key]
+        end
+
+        for _, key in ipairs(colorKeys) do
+            local color = S[key]
+
+            data[key] = {
+                math.round(color.R * 255),
+                math.round(color.G * 255),
+                math.round(color.B * 255)
+            }
+        end
+
+        writefile(
+            ConfigPath,
+            HttpService:JSONEncode(data)
+        )
     end)
+
+    if not ok then
+        warn("[Violet] Config save failed:", err)
+    end
 end
 
 local function scheduleSave()
     saveVersion += 1
-
     local version = saveVersion
 
     task.delay(0.4, function()
-        if version == saveVersion then
+        if not unloaded and version == saveVersion then
             saveSettings()
         end
     end)
 end
 
-local originals = setmetatable({}, {__mode = "k"})
+local recoilOriginals = setmetatable({}, {
+    __mode = "k"
+})
 
 local function setRecoil(enabled)
     if not enabled then
-        for object, value in pairs(originals) do
+        for object, original in pairs(recoilOriginals) do
             pcall(function()
                 if rawget(object, "RecoilForce") == 0 then
-                    rawset(object, "RecoilForce", value)
+                    rawset(object, "RecoilForce", original)
                 end
             end)
         end
 
-        table.clear(originals)
+        table.clear(recoilOriginals)
         return true
     end
 
     if type(getgc) ~= "function" then
+        warn("[Violet] getgc unavailable")
         return false
     end
 
@@ -142,12 +200,14 @@ local function setRecoil(enabled)
     local modified = 0
 
     for _, object in pairs(objects) do
-        if type(object) == "table" and not table.isfrozen(object) then
+        if type(object) == "table"
+            and not table.isfrozen(object) then
+
             local value = rawget(object, "RecoilForce")
 
             if type(value) == "number" then
-                if originals[object] == nil then
-                    originals[object] = value
+                if recoilOriginals[object] == nil then
+                    recoilOriginals[object] = value
                 end
 
                 if pcall(rawset, object, "RecoilForce", 0) then
@@ -157,10 +217,16 @@ local function setRecoil(enabled)
         end
     end
 
+    print("[Violet] Recoil tables modified:", modified)
+
     return modified > 0
 end
 
 local function change(key, value)
+    if unloaded or S[key] == nil then
+        return false
+    end
+
     if key == "NoRecoil" then
         if not setRecoil(value) then
             return false
@@ -174,8 +240,16 @@ local function change(key, value)
 end
 
 local function loadModule(name)
-    local source = game:HttpGet(BASE .. name .. ".lua")
-    local chunk, err = loadstring(source, "@" .. name .. ".lua")
+    local ok, source = pcall(function()
+        return game:HttpGet(BASE .. name .. ".lua")
+    end)
+
+    assert(ok, "Download failed: " .. name)
+
+    local chunk, err = loadstring(
+        source,
+        "@" .. name .. ".lua"
+    )
 
     assert(chunk, err)
 
@@ -190,14 +264,21 @@ local function loadModule(name)
     return module
 end
 
-loadSettings()
+local environment =
+    type(getgenv) == "function"
+    and getgenv()
+    or _G
 
-local ESP = loadModule("esp")
-local UI = loadModule("ui")
+if type(environment.VioletSession) == "table"
+    and type(environment.VioletSession.Destroy) == "function" then
+
+    pcall(environment.VioletSession.Destroy)
+end
+
+loadSettings()
 
 local renderer
 local interface
-local unloaded = false
 
 local function unload()
     if unloaded then return end
@@ -215,9 +296,14 @@ local function unload()
     if interface then
         pcall(interface.Destroy)
     end
+
+    environment.VioletSession = nil
 end
 
 local ok, err = pcall(function()
+    local ESP = loadModule("esp")
+    local UI = loadModule("ui")
+
     if S.NoRecoil and not setRecoil(true) then
         S.NoRecoil = false
     end
@@ -228,7 +314,8 @@ local ok, err = pcall(function()
         S,
         change,
         renderer.GetCount,
-        unload
+        unload,
+        saveSettings
     )
 end)
 
@@ -237,7 +324,11 @@ if not ok then
     error("[Violet] " .. tostring(err))
 end
 
-return {
+local session = {
     Destroy = unload,
     Settings = S
 }
+
+environment.VioletSession = session
+
+return session
