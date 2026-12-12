@@ -1,18 +1,27 @@
 local BASE = "https://raw.githubusercontent.com/muhammedeurdkeem-stack/zzx/main/"
-local HttpService = game:GetService("HttpService")
-
 local VERSION = "6.0.0"
 local ConfigPath = "violet_settings.json"
+
+local HttpService = game:GetService("HttpService")
+local environment = type(getgenv) == "function" and getgenv() or _G
+
+local previous = environment.VioletSession
+
+if type(previous) == "table"
+    and type(previous.Destroy) == "function" then
+
+    pcall(previous.Destroy)
+end
 
 local S = {
     Enabled = true,
     Box2D = true,
     Box3D = false,
     Skeleton = false,
-    NPCESP = false,
     DistanceESP = false,
+
     Distance = 1500,
-    Color = Color3.new(1, 1, 1),
+    Color = Color3.fromRGB(255, 255, 255),
 
     AimEnabled = false,
     TargetNPCs = false,
@@ -30,16 +39,17 @@ local S = {
 }
 
 local boolKeys = {
-    "Enabled",
-    "Box2D",
-    "Box3D",
-    "Skeleton",
-    "NPCESP",
-    "DistanceESP",
-    "AimEnabled",
-    "TargetNPCs",
-    "ShowFOV",
-    "NoRecoil"
+    Enabled = true,
+    Box2D = true,
+    Box3D = true,
+    Skeleton = true,
+    DistanceESP = true,
+
+    AimEnabled = true,
+    TargetNPCs = true,
+    ShowFOV = true,
+
+    NoRecoil = true
 }
 
 local numberKeys = {
@@ -50,34 +60,24 @@ local numberKeys = {
     MenuScale = {0.65, 1.65}
 }
 
-local targets = {
-    "Head",
-    "UpperTorso",
-    "LowerTorso",
-    "Root"
+local aimParts = {
+    Head = true,
+    UpperTorso = true,
+    LowerTorso = true,
+    Root = true
 }
 
 local canSave =
     type(readfile) == "function"
     and type(writefile) == "function"
 
-local environment =
-    type(getgenv) == "function"
-    and getgenv()
-    or _G
-
 local renderer
 local combat
 local interface
-local saveTask
+local session
+
 local unloaded = false
-
-local previous = environment.VioletSession
-
-if type(previous) == "table"
-    and type(previous.Destroy) == "function" then
-    pcall(previous.Destroy)
-end
+local pendingSave
 
 local function finite(value)
     return type(value) == "number"
@@ -86,96 +86,118 @@ local function finite(value)
 end
 
 local function loadSettings()
-    if not canSave then return end
-
-    local ok, data = pcall(function()
-        return HttpService:JSONDecode(readfile(ConfigPath))
-    end)
-
-    if not ok or type(data) ~= "table" then
+    if not canSave then
         return
     end
 
-    for _, key in ipairs(boolKeys) do
-        if type(data[key]) == "boolean" then
-            S[key] = data[key]
+    local ok, result = pcall(function()
+        return HttpService:JSONDecode(
+            readfile(ConfigPath)
+        )
+    end)
+
+    if not ok or type(result) ~= "table" then
+        return
+    end
+
+    for key in pairs(boolKeys) do
+        if type(result[key]) == "boolean" then
+            S[key] = result[key]
         end
     end
 
     for key, limits in pairs(numberKeys) do
-        if finite(data[key]) then
+        if finite(result[key]) then
             S[key] = math.clamp(
-                data[key], limits[1], limits[2]
+                result[key],
+                limits[1],
+                limits[2]
             )
         end
     end
 
-    if table.find(targets, data.AimPart) then
-        S.AimPart = data.AimPart
+    if aimParts[result.AimPart] then
+        S.AimPart = result.AimPart
     end
 
-    local rgb = data.Color
+    local rgb = result.Color
 
     if type(rgb) == "table"
         and finite(rgb[1])
         and finite(rgb[2])
         and finite(rgb[3]) then
 
-        local divisor = 255
+        local multiplier = 1
 
-        if (tonumber(data.Version) or 0) < 3
-            and math.max(rgb[1], rgb[2], rgb[3]) <= 1 then
-            divisor = 1
+        if type(result.Version) == "number"
+            and result.Version < 3 then
+
+            multiplier = 255
         end
 
-        S.Color = Color3.new(
-            math.clamp(rgb[1] / divisor, 0, 1),
-            math.clamp(rgb[2] / divisor, 0, 1),
-            math.clamp(rgb[3] / divisor, 0, 1)
+        S.Color = Color3.fromRGB(
+            math.clamp(rgb[1] * multiplier, 0, 255),
+            math.clamp(rgb[2] * multiplier, 0, 255),
+            math.clamp(rgb[3] * multiplier, 0, 255)
         )
     end
 end
 
 local function saveSettings()
-    if not canSave then return false end
+    if not canSave then
+        return false
+    end
 
-    return pcall(function()
-        local data = {
-            Version = 10,
-            AimPart = S.AimPart,
-            Color = {
-                math.round(S.Color.R * 255),
-                math.round(S.Color.G * 255),
-                math.round(S.Color.B * 255)
-            }
+    local data = {
+        Version = 11,
+
+        AimPart = S.AimPart,
+
+        Color = {
+            math.round(S.Color.R * 255),
+            math.round(S.Color.G * 255),
+            math.round(S.Color.B * 255)
         }
+    }
 
-        for _, key in ipairs(boolKeys) do
-            data[key] = S[key]
-        end
+    for key in pairs(boolKeys) do
+        data[key] = S[key] == true
+    end
 
-        for key in pairs(numberKeys) do
-            data[key] = S[key]
-        end
+    for key in pairs(numberKeys) do
+        data[key] = S[key]
+    end
 
-        writefile(ConfigPath, HttpService:JSONEncode(data))
+    local ok, err = pcall(function()
+        writefile(
+            ConfigPath,
+            HttpService:JSONEncode(data)
+        )
     end)
+
+    if not ok then
+        warn("[Violet] Save failed:", err)
+    end
+
+    return ok
 end
 
 local function cancelSave()
-    if saveTask then
-        pcall(task.cancel, saveTask)
-        saveTask = nil
+    if pendingSave then
+        pcall(task.cancel, pendingSave)
+        pendingSave = nil
     end
 end
 
 local function scheduleSave()
-    if not canSave or unloaded then return end
+    if not canSave or unloaded then
+        return
+    end
 
     cancelSave()
 
-    saveTask = task.delay(0.45, function()
-        saveTask = nil
+    pendingSave = task.delay(0.45, function()
+        pendingSave = nil
 
         if not unloaded then
             saveSettings()
@@ -184,21 +206,30 @@ local function scheduleSave()
 end
 
 local function change(key, value)
-    if unloaded
-        or type(key) ~= "string"
-        or S[key] == nil then
+    if unloaded then
         return false
     end
 
-    if numberKeys[key] then
-        if not finite(value) then return false end
+    if boolKeys[key] then
+        if type(value) ~= "boolean" then
+            return false
+        end
+
+    elseif numberKeys[key] then
+        if not finite(value) then
+            return false
+        end
 
         local limits = numberKeys[key]
 
-        value = math.clamp(value, limits[1], limits[2])
+        value = math.clamp(
+            value,
+            limits[1],
+            limits[2]
+        )
 
     elseif key == "AimPart" then
-        if not table.find(targets, value) then
+        if not aimParts[value] then
             return false
         end
 
@@ -207,13 +238,19 @@ local function change(key, value)
             return false
         end
 
-    elseif key == "MenuKey" then
-        if typeof(value) ~= "EnumItem"
-            or value.EnumType ~= Enum.KeyCode then
+    elseif key == "MenuOpen" then
+        if type(value) ~= "boolean" then
             return false
         end
 
-    elseif type(value) ~= type(S[key]) then
+    elseif key == "MenuKey" then
+        if typeof(value) ~= "EnumItem"
+            or value.EnumType ~= Enum.KeyCode then
+
+            return false
+        end
+
+    else
         return false
     end
 
@@ -221,84 +258,85 @@ local function change(key, value)
         return true
     end
 
-    if key == "NoRecoil" then
-        if not combat then return false end
+    if key == "NoRecoil" and combat then
+        local ok, result = pcall(
+            combat.SetRecoil,
+            value
+        )
 
-        local ok, result = pcall(combat.SetRecoil, value)
-
-        if not ok or not result then
+        if not ok or result == false then
             return false
         end
     end
 
     S[key] = value
 
-    scheduleSave()
+    if key ~= "MenuOpen" then
+        scheduleSave()
+    end
 
     return true
 end
 
 local function loadModule(name)
-    local ok, source = pcall(function()
-        return game:HttpGet(BASE .. name .. ".lua")
+    local url = BASE .. name .. ".lua"
+
+    local fetched, source = pcall(function()
+        return game:HttpGet(url)
     end)
 
     assert(
-        ok and type(source) == "string" and #source > 0,
-        "[Violet] Download failed: " .. name
-    )
-
-    local chunk, err = loadstring(
-        source,
-        "@" .. name .. ".lua"
+        fetched and type(source) == "string",
+        "[Violet] Failed to fetch " .. name
     )
 
     assert(
-        chunk,
-        "[Violet] Compilation failed: "
-        .. name .. " | " .. tostring(err)
+        #source > 0,
+        "[Violet] Empty module: " .. name
     )
+
+    local chunk, compileError =
+        loadstring(source, "@" .. name .. ".lua")
+
+    assert(chunk, compileError)
 
     local executed, module = pcall(chunk)
 
-    assert(
-        executed,
-        "[Violet] Module execution failed: "
-        .. name .. " | " .. tostring(module)
-    )
+    assert(executed, module)
 
     assert(
         type(module) == "table"
-        and type(module.Start) == "function",
+            and type(module.Start) == "function",
         "[Violet] Invalid module: " .. name
     )
 
     assert(
         module.Version == VERSION,
-        "[Violet] Outdated module: " .. name
-        .. " | Expected: " .. VERSION
-        .. " | Received: " .. tostring(module.Version)
+        "[Violet] Version mismatch: " .. name
     )
 
     return module
 end
 
-local function validate(name, instance, methods)
+local function validate(name, module, methods)
     assert(
-        type(instance) == "table",
+        type(module) == "table",
         "[Violet] Invalid instance: " .. name
     )
 
     for _, method in ipairs(methods) do
         assert(
-            type(instance[method]) == "function",
-            "[Violet] Missing " .. name .. "." .. method
+            type(module[method]) == "function",
+            "[Violet] Missing method: "
+                .. name .. "." .. method
         )
     end
 end
 
 local function unload()
-    if unloaded then return end
+    if unloaded then
+        return
+    end
 
     unloaded = true
 
@@ -307,20 +345,21 @@ local function unload()
 
     if interface then
         pcall(interface.Destroy)
-        interface = nil
     end
 
     if combat then
         pcall(combat.Destroy)
-        combat = nil
     end
 
     if renderer then
         pcall(renderer.Destroy)
-        renderer = nil
     end
 
-    environment.VioletSession = nil
+    if environment.VioletSession == session then
+        environment.VioletSession = nil
+    end
+
+    print("[Violet] Unloaded")
 end
 
 loadSettings()
@@ -347,9 +386,12 @@ local ok, err = pcall(function()
     })
 
     if S.NoRecoil then
-        local success, result = pcall(combat.SetRecoil, true)
+        local applied, result = pcall(
+            combat.SetRecoil,
+            true
+        )
 
-        if not success or not result then
+        if not applied or result == false then
             S.NoRecoil = false
         end
     end
@@ -361,25 +403,31 @@ local ok, err = pcall(function()
         saveSettings
     )
 
-    validate("UI", interface, {"Destroy"})
+    validate("UI", interface, {
+        "Destroy"
+    })
 end)
 
 if not ok then
     unload()
-    error("[Violet] Startup failed: " .. tostring(err))
+    error(err)
 end
 
-local session = {
+session = {
     Version = VERSION,
     Settings = S,
+
     ESP = renderer,
     Combat = combat,
     UI = interface,
+
     Change = change,
     Save = saveSettings,
     Destroy = unload
 }
 
 environment.VioletSession = session
+
+print("[Violet] Loaded | Version:", VERSION)
 
 return session
