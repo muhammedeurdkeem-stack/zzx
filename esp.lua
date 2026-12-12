@@ -80,9 +80,7 @@ function ESP.Start(S)
     end
 
     local function destroyDrawing(object)
-        if not object then
-            return
-        end
+        if not object then return end
 
         if not pcall(function()
             object:Destroy()
@@ -124,9 +122,7 @@ function ESP.Start(S)
     end
 
     local function hideLines(lines)
-        if not lines then
-            return
-        end
+        if not lines then return end
 
         for _, line in ipairs(lines) do
             hideLine(line)
@@ -134,9 +130,7 @@ function ESP.Start(S)
     end
 
     local function destroyLines(lines)
-        if not lines then
-            return
-        end
+        if not lines then return end
 
         for _, line in ipairs(lines) do
             destroyDrawing(line.Main)
@@ -166,9 +160,7 @@ function ESP.Start(S)
     end
 
     local function hideAll(data)
-        if data.hidden then
-            return
-        end
+        if data.hidden then return end
 
         hideLines(data.box2D)
         hideLines(data.box3D)
@@ -195,9 +187,7 @@ function ESP.Start(S)
     local function remove(model)
         local data = cache[model]
 
-        if not data then
-            return
-        end
+        if not data then return end
 
         cache[model] = nil
 
@@ -329,6 +319,7 @@ function ESP.Start(S)
 
         data.visualExcluded =
             defaultHigh
+            or data.hasAnimationController
             or (
                 model.Name == "Male"
                 and data.hasHinge
@@ -336,6 +327,7 @@ function ESP.Start(S)
 
         if data.visualExcluded
             or data.isNPC
+            or data.hasAIPrefix
             or isSelf(model, data) then
 
             clearVisuals(data)
@@ -360,13 +352,17 @@ function ESP.Start(S)
         data.hasDefaultHigh = false
         data.hasAIMesh = false
         data.hasAIPrefix = hasAIPrefix(model)
+        data.hasAnimationController = false
 
         local allParts = {}
         local partSet = {}
         local joints = {}
 
         for _, object in ipairs(model:GetDescendants()) do
-            if object:IsA("HingeConstraint") then
+            if object:IsA("AnimationController") then
+                data.hasAnimationController = true
+
+            elseif object:IsA("HingeConstraint") then
                 data.hasHinge = true
 
             elseif object:IsA("Motor6D") then
@@ -449,8 +445,7 @@ function ESP.Start(S)
         data.root = data.root or allParts[1]
 
         for _, name in ipairs(bodyNames) do
-            local part =
-                data.lowerParts[name:lower()]
+            local part = data.lowerParts[name:lower()]
 
             if part then
                 data.body[#data.body + 1] = part
@@ -534,7 +529,8 @@ function ESP.Start(S)
             projected = {},
 
             hidden = true,
-            pending = false
+            pending = false,
+            hasAnimationController = false
         }
 
         cache[model] = data
@@ -608,12 +604,15 @@ function ESP.Start(S)
                     return
                 end
 
-                if object:IsA("HingeConstraint") then
+                if object:IsA("AnimationController") then
+                    data.hasAnimationController = true
+                    refreshExclusion(model, data)
+
+                elseif object:IsA("HingeConstraint") then
                     data.hasHinge = true
                     refreshExclusion(model, data)
-                end
 
-                if object:IsA("BasePart")
+                elseif object:IsA("BasePart")
                     and object.Name == "DefaultHigh" then
 
                     data.hasDefaultHigh = true
@@ -650,9 +649,7 @@ function ESP.Start(S)
     end
 
     local function discover(object)
-        if not alive then
-            return
-        end
+        if not alive then return end
 
         if object:IsA("Humanoid")
             or object:IsA("AnimationController") then
@@ -688,9 +685,7 @@ function ESP.Start(S)
         connect(
             CollectionService:GetInstanceAddedSignal(tag),
             function(object)
-                if not object:IsA("Model") then
-                    return
-                end
+                if not object:IsA("Model") then return end
 
                 if cache[object] then
                     cache[object].Refresh()
@@ -759,6 +754,10 @@ function ESP.Start(S)
             return false
         end
 
+        if data.hasAnimationController then
+            return false
+        end
+
         if isSelf(model, data)
             or data.visualExcluded
             or data.isNPC
@@ -771,8 +770,7 @@ function ESP.Start(S)
     end
 
     local function project(camera, position)
-        local point =
-            camera:WorldToViewportPoint(position)
+        local point = camera:WorldToViewportPoint(position)
 
         if point.Z <= 0.1 then
             return nil
@@ -1038,7 +1036,8 @@ function ESP.Start(S)
 
             if result == nil then
                 if part:IsDescendantOf(model) then
-                    result = project(camera, part.Position)
+                    result =
+                        project(camera, part.Position)
                         or false
                 else
                     result = false
@@ -1067,9 +1066,7 @@ function ESP.Start(S)
         renderName,
         Enum.RenderPriority.Camera.Value + 1,
         function()
-            if not alive then
-                return
-            end
+            if not alive then return end
 
             local camera = Workspace.CurrentCamera
 
@@ -1130,6 +1127,9 @@ function ESP.Start(S)
                 if not model:IsDescendantOf(Workspace) then
                     remove(model)
 
+                elseif data.hasAnimationController then
+                    hideAll(data)
+
                 elseif not enabled
                     or not canRender(model, data) then
 
@@ -1147,8 +1147,7 @@ function ESP.Start(S)
 
                         if S.DistanceESP then
                             distance = (
-                                data.root.Position
-                                - localPosition
+                                data.root.Position - localPosition
                             ).Magnitude
                         end
 
@@ -1173,9 +1172,7 @@ function ESP.Start(S)
     )
 
     local function destroy()
-        if not alive then
-            return
-        end
+        if not alive then return end
 
         alive = false
 
